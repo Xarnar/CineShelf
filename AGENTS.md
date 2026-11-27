@@ -1,41 +1,36 @@
-This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
+# AGENTS.md — Contexto para Agentes de CineShelf
 
-## Expo has changed — do not trust your training data
+Este repositorio contiene **CineShelf**, una herramienta cinematográfica personal (Web + Móvil + Supabase) para gestionar tu biblioteca, seguimiento, listas, historial, descargas, selector aleatorio y recomendaciones personalizadas.
 
-Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:
+> **Filosofía del producto:** CineShelf NO busca ser IMDb, Letterboxd ni Stremio. Es una herramienta personal, rápida y conectada entre sí:
+> `Buscar (TMDB) → Guardar → Organizar → Ver → Puntuar → Registrar → Recomendar → Decidir qué ver → Gestionar descarga`.
 
-1. Read the major version of the `expo` package in `package.json`.
-2. Fetch the matching versioned docs: `https://docs.expo.dev/versions/v<major>.0.0/`
-3. For anything else, fetch https://docs.expo.dev/llms.txt — an index of all Expo docs with corrections to common LLM misconceptions. Follow its links to the specific page you need; never answer from memory.
+---
 
-## Commands
+## 1. Arquitectura del Monorepo
 
-Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present).
+- `apps/web` — Aplicación Web en **Next.js (App Router, TypeScript, Tailwind CSS)**.
+- `apps/mobile` — Aplicación Móvil en **Expo / React Native (Expo Router, TypeScript)**.
+- `packages/shared` — Código compartido: tipos TypeScript, esquemas de validación, cliente TMDB, lógica de filtros/selector aleatorio y motor heurístico de recomendaciones.
+- `supabase/` — Migraciones SQL, políticas RLS, tipos de base de datos y Edge Functions.
+- `docs/` — Arquitectura (`ARCHITECTURE.md`) y backlog de tareas (`TASKS.md`).
 
-```bash
-npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — resolves SDK-compatible versions
-npx expo start              # start the dev server
-npx expo lint               # lint
-npx tsc --noEmit            # typecheck
-npx expo-doctor             # diagnose dependency and config issues
-npx expo install --fix      # fix incompatible package versions
-```
+Gestor de paquetes: **npm workspaces** (Node 24+).
 
-Run lint and typecheck before declaring any task done.
+---
 
-## Navigation & Routing
+## 2. Reglas para cualquier Agente
 
-- Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `src/app/`.
-- Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
-- Docs: https://docs.expo.dev/router/introduction.md
-
-## Building with EAS
-
-Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
-Docs: https://docs.expo.dev/eas/index.md
-
-## Rules
-
-- If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
-- Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
-- Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+1. **Lee antes de tocar:** Antes de implementar una tarea, lee `docs/ARCHITECTURE.md` y la tarea correspondiente en `docs/TASKS.md`.
+2. **Scope estricto:** Limítate a los archivos y criterios de aceptación de la tarea asignada. No hagas refactors no solicitados fuera de tu alcance.
+3. **Código compartido primero:** Toda lógica de dominio (tipos de película, estados, cálculos de estadísticas, cliente TMDB, filtros de "¿Qué veo hoy?") va en `packages/shared`, nunca duplicada entre `apps/web` y `apps/mobile`.
+4. **Seguridad y secretos:**
+   - Nunca expongas `TMDB_API_KEY` (v3/v4) ni `GEMINI_API_KEY` ni `SUPABASE_SERVICE_ROLE_KEY` en el cliente si puede evitarse; usa Route Handlers de Next.js o Supabase Edge Functions para llamadas con secretos (especialmente Gemini y TMDB).
+   - Todas las tablas de usuario en Supabase deben tener **Row Level Security (RLS)** habilitado con políticas `auth.uid() = user_id`.
+5. **Idioma:**
+   - Código, nombres de símbolos, tablas, columnas y commits: **inglés** (ej. `user_movies`, `download_status`).
+   - UI, textos visibles al usuario y documentación del proyecto: **español**.
+6. **Git y Versionado:**
+   - Usa Conventional Commits: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`.
+   - Al terminar una tarea de `docs/TASKS.md`, actualiza su estado (`[x]`) y verifica que el proyecto compile/pase typecheck (`npm run typecheck` o el script correspondiente del workspace).
+7. **MVP vs Extras:** No implementes integraciones de qBittorrent, sagas, calendario o importación/exportación salvo que la tarea lo pida explícitamente (solo deja el campo `download_status` preparado).
