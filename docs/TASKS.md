@@ -26,11 +26,11 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **DoD:** `npm run build` / `typecheck` verde y login funcional con Supabase.
 
 ## Fase 2: Biblioteca Personal y Seguimiento (Web)
-- [ ] **T-05: Búsqueda TMDB y Añadir a Biblioteca**
+- [x] **T-05: Búsqueda TMDB y Añadir a Biblioteca**
   - **Objetivo:** Buscador en vivo de TMDB (vía API Route de Next.js para proteger la key), guardar caché en `movies` y crear entrada en `user_movies`.
   - **Archivos:** `apps/web/src/app/api/tmdb/*`, `apps/web/src/app/search/*`.
   - **DoD:** Se puede buscar una película, ver resultados y añadirla a la biblioteca en Supabase.
-- [ ] **T-06: Biblioteca, Ficha de Película y Edición Personal**
+- [x] **T-06: Biblioteca, Ficha de Película y Edición Personal**
   - **Objetivo:** Grid de biblioteca con filtros (estado, género, descarga), ficha detallada (póster, año, géneros, duración, sinopsis) y formulario para editar estado (`pendiente`/`vista`/`abandonada`), calificación (`0.5–5` estrellas), `¿La volvería a ver?`, estado de descarga, notas y fecha vista, además de eliminar.
   - **Archivos:** `apps/web/src/app/library/*`, `apps/web/src/app/movies/[id]/*`.
   - **DoD:** CRUD completo sincronizado con Supabase y registro automático en `watch_history` cuando cambia a vista/revisionado/abandonada.
