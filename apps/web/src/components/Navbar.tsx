@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import {
+  Dices,
   Download,
   Film,
   History,
@@ -23,6 +24,7 @@ const NAV_ITEMS = [
   { href: '/library', label: 'Biblioteca', icon: Library },
   { href: '/search', label: 'Buscar', icon: Search },
   { href: '/lists', label: 'Listas', icon: ListVideo },
+  { href: '/picker', label: '¿Qué veo hoy?', icon: Dices },
   { href: '/downloads', label: 'Descargas', icon: Download },
   { href: '/history', label: 'Historial', icon: History },
   { href: '/recommendations', label: 'Recomendaciones', icon: Sparkles },

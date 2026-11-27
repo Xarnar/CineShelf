@@ -52,3 +52,10 @@ export type {
   TmdbMovieSearchResult,
   TmdbPaginatedResponse,
 } from './tmdb';
+
+export {
+  extractAvailableGenres,
+  filterMoviesForPicker,
+  pickRandomMovie,
+} from './picker';
+export type { RandomPickResult, RandomPickerFilters } from './picker';

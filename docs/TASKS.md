@@ -36,15 +36,15 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **DoD:** CRUD completo sincronizado con Supabase y registro automático en `watch_history` cuando cambia a vista/revisionado/abandonada.
 
 ## Fase 3: Listas, Historial, Descargas y Selector Aleatorio
-- [ ] **T-07: Listas Personalizadas**
+- [x] **T-07: Listas Personalizadas**
   - **Objetivo:** Crear/editar/eliminar listas, añadir/quitar películas y reordenarlas (drag & drop o botones subir/bajar persistiendo `position`).
   - **Archivos:** `apps/web/src/app/lists/*`.
   - **DoD:** Listas persistidas en `lists` y `list_items` con orden guardado.
-- [ ] **T-08: Historial y Gestión Rápida de Descargas**
+- [x] **T-08: Historial y Gestión Rápida de Descargas**
   - **Objetivo:** Vista cronológica de `watch_history` (vistas, abandonadas, puntuaciones, revisionados) y vista/filtro dedicado para gestionar descargas (`No solicitada → Por descargar → Descargando → Descargada`).
   - **Archivos:** `apps/web/src/app/history/*`, `apps/web/src/app/downloads/*`.
   - **DoD:** Historial muestra eventos reales y se puede avanzar el estado de descarga en 1 clic.
-- [ ] **T-09: Selector Aleatorio (`🎲 ¿Qué veo hoy?`)**
+- [x] **T-09: Selector Aleatorio (`🎲 ¿Qué veo hoy?`)**
   - **Objetivo:** Lógica pura en `packages/shared` + modal/página interactiva en Web con filtros (solo pendientes, género, solo descargadas, duración máxima) y ruleta/selección animada.
   - **Archivos:** `packages/shared/src/picker/*`, `apps/web/src/components/RandomPicker*`.
   - **DoD:** Devuelve una película aleatoria que cumple los filtros y permite abrir su ficha o volver a sortear.
