@@ -6,11 +6,11 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
 ---
 
 ## Fase 0: Base del Monorepo y Base de Datos
-- [ ] **T-01: Inicializar `packages/shared`**
+- [x] **T-01: Inicializar `packages/shared`**
   - **Objetivo:** Crear tipos TypeScript (`Movie`, `UserMovie`, `WatchHistoryEntry`, `MovieList`, `ListItem`, estados de seguimiento y descarga), constantes en español (etiquetas de estados) y utilidades de validación.
   - **Archivos:** `packages/shared/package.json`, `packages/shared/tsconfig.json`, `packages/shared/src/types/*`, `packages/shared/src/constants/*`.
   - **DoD:** `npm run typecheck` pasa en `packages/shared`.
-- [ ] **T-02: Migraciones SQL y RLS en Supabase**
+- [x] **T-02: Migraciones SQL y RLS en Supabase**
   - **Objetivo:** Escribir el esquema SQL inicial (`movies`, `user_movies`, `watch_history`, `lists`, `list_items`), índices, triggers de `updated_at` y políticas RLS.
   - **Archivos:** `supabase/migrations/0001_initial_schema.sql`, `supabase/README.md`.
   - **DoD:** SQL válido listo para aplicar en el proyecto de Supabase del usuario (`supabase db push` o SQL Editor).
