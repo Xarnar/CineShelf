@@ -30,3 +30,25 @@ export {
   isValidRewatchIntent,
   isValidWatchEventType,
 } from './validation/movie';
+
+export {
+  createTmdbClient,
+  getTmdbImageUrl,
+  mapTmdbDetailsToMovie,
+  TmdbError,
+} from './tmdb';
+
+export type {
+  TmdbCastMember,
+  TmdbClient,
+  TmdbClientConfig,
+  TmdbCredits,
+  TmdbCrewMember,
+  TmdbDiscoverParams,
+  TmdbImageSize,
+  TmdbKeyword,
+  TmdbKeywordsResponse,
+  TmdbMovieDetails,
+  TmdbMovieSearchResult,
+  TmdbPaginatedResponse,
+} from './tmdb';

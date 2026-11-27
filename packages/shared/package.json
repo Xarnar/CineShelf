@@ -14,7 +14,8 @@
   },
   "scripts": {
     "build": "tsc",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/tmdb/client.test.ts"
   },
   "devDependencies": {
     "typescript": "^5.7.3"

@@ -16,11 +16,11 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **DoD:** SQL válido listo para aplicar en el proyecto de Supabase del usuario (`supabase db push` o SQL Editor).
 
 ## Fase 1: Cliente TMDB, Autenticación y App Web Base
-- [ ] **T-03: Cliente TMDB en `packages/shared`**
+- [x] **T-03: Cliente TMDB en `packages/shared`**
   - **Objetivo:** Implementar funciones tipadas para buscar películas (`/search/movie`), obtener detalle completo con créditos/keywords (`/movie/{id}?append_to_response=credits,keywords`) y discover (`/discover/movie`).
   - **Archivos:** `packages/shared/src/tmdb/*`.
   - **DoD:** Funciones exportadas y test unitario básico con mocks.
-- [ ] **T-04: Scaffold de `apps/web` (Next.js + Tailwind + Supabase Auth)**
+- [x] **T-04: Scaffold de `apps/web` (Next.js + Tailwind + Supabase Auth)**
   - **Objetivo:** Inicializar Next.js App Router con Tailwind CSS, diseño oscuro cinematográfico, cliente Supabase SSR/Browser, login/registro y layout principal con navegación.
   - **Archivos:** `apps/web/*`.
   - **DoD:** `npm run build` / `typecheck` verde y login funcional con Supabase.
