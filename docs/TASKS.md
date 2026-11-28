@@ -50,11 +50,11 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **DoD:** Devuelve una película aleatoria que cumple los filtros y permite abrir su ficha o volver a sortear.
 
 ## Fase 4: Dashboard y Recomendaciones Híbridas (IA + Heurística)
-- [ ] **T-10: Dashboard Personal**
+- [x] **T-10: Dashboard Personal**
   - **Objetivo:** Pantalla principal con contadores (pendientes, vistas, por descargar), últimas vistas, género más visto, género mejor puntuado, recomendación destacada y botón rápido `🎲 ¿Qué veo hoy?`.
   - **Archivos:** `packages/shared/src/stats/*`, `apps/web/src/app/page.tsx`.
   - **DoD:** Métricas calculadas desde datos reales de Supabase.
-- [ ] **T-11: Motor de Recomendaciones (Heurístico + Gemini)**
+- [x] **T-11: Motor de Recomendaciones (Heurístico + Gemini)**
   - **Objetivo:** Calcular perfil de gustos en `packages/shared`, consultar candidatos en TMDB excluyendo vistas/abandonadas/no-rewatch, y generar explicaciones naturales con Gemini (con fallback determinista).
   - **Archivos:** `packages/shared/src/recommendations/*`, `supabase/functions/recommend/*` o `apps/web/src/app/api/recommendations/*`, `apps/web/src/app/recommendations/*`.
   - **DoD:** Muestra recomendaciones con explicación legible y botón directo para añadir a biblioteca / por descargar.
@@ -68,3 +68,8 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **Objetivo:** Dashboard, Biblioteca con filtros rápidos, Ficha con edición de estado/estrellas/descarga, Búsqueda TMDB, Listas y `🎲 ¿Qué veo hoy?` reutilizando `packages/shared`.
   - **Archivos:** `apps/mobile/src/app/*`.
   - **DoD:** Cambios hechos en móvil se reflejan al instante en Web y viceversa.
+
+---
+
+## Mejoras Futuras / Post-MVP (Ideas del usuario)
+- [ ] **UX de `🎲 ¿Qué veo hoy?`:** Mejorar la visualización del sorteo para que las películas no aparezcan simplemente una tras otra en el mismo espacio (ej. carrusel/ruleta horizontal, tarjetas deslizantes o revelación más cinematográfica).

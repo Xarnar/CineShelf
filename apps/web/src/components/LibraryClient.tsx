@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Download,
   Film,
@@ -23,6 +23,8 @@ import {
 
 interface LibraryClientProps {
   initialItems: UserMovieWithDetails[];
+  initialStatus?: 'all' | MovieStatus;
+  initialDownloadStatus?: 'all' | DownloadStatus;
   loadError?: string | null;
 }
 
@@ -66,11 +68,26 @@ function RatingStars({ rating }: { rating: number }) {
   );
 }
 
-export function LibraryClient({ initialItems, loadError }: LibraryClientProps) {
+export function LibraryClient({
+  initialItems,
+  initialStatus = 'all',
+  initialDownloadStatus = 'all',
+  loadError,
+}: LibraryClientProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | MovieStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | MovieStatus>(initialStatus);
   const [genreFilter, setGenreFilter] = useState<string>('all');
-  const [downloadFilter, setDownloadFilter] = useState<'all' | DownloadStatus>('all');
+  const [downloadFilter, setDownloadFilter] = useState<'all' | DownloadStatus>(
+    initialDownloadStatus
+  );
+
+  useEffect(() => {
+    setStatusFilter(initialStatus);
+  }, [initialStatus]);
+
+  useEffect(() => {
+    setDownloadFilter(initialDownloadStatus);
+  }, [initialDownloadStatus]);
 
   const availableGenres = useMemo<MovieGenre[]>(() => {
     const genreMap = new Map<number, MovieGenre>();

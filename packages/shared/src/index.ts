@@ -59,3 +59,17 @@ export {
   pickRandomMovie,
 } from './picker';
 export type { RandomPickResult, RandomPickerFilters } from './picker';
+
+export { computeDashboardStats } from './stats';
+export type {
+  DashboardStats,
+  GenreCountStat,
+  GenreRatingStat,
+} from './stats';
+
+export {
+  buildFallbackExplanation,
+  buildTasteProfile,
+  getExcludedTmdbIds,
+} from './recommendations';
+export type { TasteProfile } from './recommendations';
