@@ -68,3 +68,13 @@ npm start --workspace=@cineshelf/qbittorrent-sync
 - Compara de forma normalizada (sin acentos ni puntuación) contra `title` y `original_title` de tu biblioteca en CineShelf.
 - Si el torrent incluye año, valida que coincida con `release_year` (±1 año de tolerancia) para distinguir remakes.
 - Nunca degrada una película que ya está marcada como `downloaded` a `downloading`.
+
+---
+
+## 5. Inicio fácil en Windows (sin abrir terminal)
+
+- **Opción A — Doble clic:** Crea un acceso directo en tu Escritorio de `tools/qbittorrent-sync/iniciar-sync.bat`. Con doble clic se inicia al instante.
+- **Opción B — Segundo plano al encender Windows (invisible):**
+  1. Presiona `Win + R`, escribe `shell:startup` y pulsa Enter.
+  2. Crea ahí un acceso directo de `tools/qbittorrent-sync/iniciar-oculto.vbs`.
+  3. Así arrancará automáticamente en segundo plano cada vez que enciendas tu PC, sin mostrar ninguna ventana.

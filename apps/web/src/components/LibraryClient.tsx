@@ -32,9 +32,14 @@ interface LibraryClientProps {
   loadError?: string | null;
 }
 
-type PersonalRatingFilter = 'all' | 'unrated' | '4_plus' | '3_to_4' | 'below_3';
 type TmdbRatingFilter = 'all' | '7_plus' | '8_plus';
 type PageSizeOption = 24 | 48 | 96;
+
+const RATING_STEPS = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0] as const;
+
+function formatStarStep(rating: number): string {
+  return `${rating.toFixed(1)}★`;
+}
 
 const STATUS_OPTIONS: Array<{ value: 'all' | MovieStatus; label: string }> = [
   { value: 'all', label: 'Todas' },
@@ -49,17 +54,6 @@ const DOWNLOAD_OPTIONS: Array<{ value: 'all' | DownloadStatus; label: string }> 
   { value: 'to_download', label: DOWNLOAD_STATUS_LABELS.to_download.label },
   { value: 'downloading', label: DOWNLOAD_STATUS_LABELS.downloading.label },
   { value: 'downloaded', label: DOWNLOAD_STATUS_LABELS.downloaded.label },
-];
-
-const PERSONAL_RATING_OPTIONS: Array<{
-  value: PersonalRatingFilter;
-  label: string;
-}> = [
-  { value: 'all', label: 'Todas' },
-  { value: 'unrated', label: 'Sin calificar' },
-  { value: '4_plus', label: '4★ o más' },
-  { value: '3_to_4', label: '3★ a 3.5★' },
-  { value: 'below_3', label: 'Menos de 3★' },
 ];
 
 const TMDB_RATING_OPTIONS: Array<{ value: TmdbRatingFilter; label: string }> = [
@@ -108,8 +102,9 @@ export function LibraryClient({
   const [downloadFilter, setDownloadFilter] = useState<'all' | DownloadStatus>(
     initialDownloadStatus
   );
-  const [personalRatingFilter, setPersonalRatingFilter] =
-    useState<PersonalRatingFilter>('all');
+  const [minRating, setMinRating] = useState<number | null>(null);
+  const [maxRating, setMaxRating] = useState<number | null>(null);
+  const [onlyUnrated, setOnlyUnrated] = useState(false);
   const [tmdbRatingFilter, setTmdbRatingFilter] =
     useState<TmdbRatingFilter>('all');
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -218,26 +213,20 @@ export function LibraryClient({
         }
       }
 
-      if (personalRatingFilter === 'unrated' && item.rating !== null) {
-        return false;
-      }
-      if (
-        personalRatingFilter === '4_plus' &&
-        (item.rating === null || item.rating < 4)
-      ) {
-        return false;
-      }
-      if (
-        personalRatingFilter === '3_to_4' &&
-        (item.rating === null || item.rating < 3 || item.rating >= 4)
-      ) {
-        return false;
-      }
-      if (
-        personalRatingFilter === 'below_3' &&
-        (item.rating === null || item.rating >= 3)
-      ) {
-        return false;
+      if (onlyUnrated) {
+        if (item.rating !== null) {
+          return false;
+        }
+      } else if (minRating !== null || maxRating !== null) {
+        if (item.rating === null) {
+          return false;
+        }
+        if (minRating !== null && item.rating < minRating) {
+          return false;
+        }
+        if (maxRating !== null && item.rating > maxRating) {
+          return false;
+        }
       }
 
       if (
@@ -278,7 +267,9 @@ export function LibraryClient({
     statusFilter,
     genreFilter,
     downloadFilter,
-    personalRatingFilter,
+    minRating,
+    maxRating,
+    onlyUnrated,
     tmdbRatingFilter,
   ]);
 
@@ -297,7 +288,9 @@ export function LibraryClient({
     statusFilter !== 'all' ||
     genreFilter !== 'all' ||
     downloadFilter !== 'all' ||
-    personalRatingFilter !== 'all' ||
+    minRating !== null ||
+    maxRating !== null ||
+    onlyUnrated ||
     tmdbRatingFilter !== 'all';
 
   function resetFilters() {
@@ -305,8 +298,59 @@ export function LibraryClient({
     setStatusFilter('all');
     setGenreFilter('all');
     setDownloadFilter('all');
-    setPersonalRatingFilter('all');
+    setMinRating(null);
+    setMaxRating(null);
+    setOnlyUnrated(false);
     setTmdbRatingFilter('all');
+    setCurrentPage(1);
+  }
+
+  function handleMinRatingChange(value: string) {
+    const nextMin = value === '' ? null : Number(value);
+    setOnlyUnrated(false);
+    setMinRating(nextMin);
+    if (nextMin !== null && maxRating !== null && nextMin > maxRating) {
+      setMaxRating(nextMin);
+    }
+    setCurrentPage(1);
+  }
+
+  function handleMaxRatingChange(value: string) {
+    const nextMax = value === '' ? null : Number(value);
+    setOnlyUnrated(false);
+    setMaxRating(nextMax);
+    if (nextMax !== null && minRating !== null && nextMax < minRating) {
+      setMinRating(nextMax);
+    }
+    setCurrentPage(1);
+  }
+
+  function handleToggleUnrated() {
+    const next = !onlyUnrated;
+    setOnlyUnrated(next);
+    if (next) {
+      setMinRating(null);
+      setMaxRating(null);
+    }
+    setCurrentPage(1);
+  }
+
+  const isFourHalfPlusActive =
+    !onlyUnrated && minRating === 4.5 && maxRating === 5.0;
+  const isFiveOnlyActive =
+    !onlyUnrated && minRating === 5.0 && maxRating === 5.0;
+
+  function applyRatingShortcut(nextMin: number, nextMax: number) {
+    const isSame =
+      !onlyUnrated && minRating === nextMin && maxRating === nextMax;
+    setOnlyUnrated(false);
+    if (isSame) {
+      setMinRating(null);
+      setMaxRating(null);
+    } else {
+      setMinRating(nextMin);
+      setMaxRating(nextMax);
+    }
     setCurrentPage(1);
   }
 
@@ -409,8 +453,8 @@ export function LibraryClient({
             })}
           </div>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-            <div className="relative md:col-span-6">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="relative min-w-0 sm:col-span-2 lg:col-span-2">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-500" />
               <input
                 type="search"
@@ -425,7 +469,7 @@ export function LibraryClient({
               />
             </div>
 
-            <div className="md:col-span-3">
+            <div className="min-w-0">
               <select
                 value={genreFilter}
                 onChange={(e) => {
@@ -444,7 +488,7 @@ export function LibraryClient({
               </select>
             </div>
 
-            <div className="md:col-span-3">
+            <div className="min-w-0">
               <select
                 value={downloadFilter}
                 onChange={(e) => {
@@ -462,25 +506,39 @@ export function LibraryClient({
               </select>
             </div>
 
-            <div className="md:col-span-4">
+            <div className="min-w-0">
               <select
-                value={personalRatingFilter}
-                onChange={(e) => {
-                  setPersonalRatingFilter(e.target.value as PersonalRatingFilter);
-                  setCurrentPage(1);
-                }}
-                aria-label="Filtrar por calificación personal"
+                value={minRating !== null ? String(minRating) : ''}
+                onChange={(e) => handleMinRatingChange(e.target.value)}
+                aria-label="Mi nota mínima"
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/40 focus:outline-none"
               >
-                {PERSONAL_RATING_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    Mi nota: {opt.label}
+                <option value="">Mi nota mínima: Cualquiera</option>
+                {RATING_STEPS.map((step) => (
+                  <option key={step} value={String(step)}>
+                    Mínimo: {formatStarStep(step)}
                   </option>
                 ))}
               </select>
             </div>
 
-            <div className="md:col-span-4">
+            <div className="min-w-0">
+              <select
+                value={maxRating !== null ? String(maxRating) : ''}
+                onChange={(e) => handleMaxRatingChange(e.target.value)}
+                aria-label="Mi nota máxima"
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/40 focus:outline-none"
+              >
+                <option value="">Mi nota máxima: Cualquiera</option>
+                {RATING_STEPS.map((step) => (
+                  <option key={step} value={String(step)}>
+                    Máximo: {formatStarStep(step)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="min-w-0">
               <select
                 value={tmdbRatingFilter}
                 onChange={(e) => {
@@ -498,16 +556,52 @@ export function LibraryClient({
               </select>
             </div>
 
-            <div className="flex items-center md:col-span-4 md:justify-end">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-1 lg:justify-end">
+              <button
+                type="button"
+                onClick={handleToggleUnrated}
+                aria-pressed={onlyUnrated}
+                className={`rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${
+                  onlyUnrated
+                    ? 'border-amber-500 bg-amber-500/15 text-amber-300'
+                    : 'border-zinc-800 bg-zinc-950/80 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100'
+                }`}
+              >
+                Solo sin calificar
+              </button>
+              <button
+                type="button"
+                onClick={() => applyRatingShortcut(4.5, 5.0)}
+                aria-pressed={isFourHalfPlusActive}
+                className={`rounded-xl border px-2.5 py-2 text-xs font-medium transition-colors ${
+                  isFourHalfPlusActive
+                    ? 'border-amber-500 bg-amber-500/15 text-amber-300'
+                    : 'border-zinc-800 bg-zinc-950/80 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100'
+                }`}
+              >
+                4.5★+
+              </button>
+              <button
+                type="button"
+                onClick={() => applyRatingShortcut(5.0, 5.0)}
+                aria-pressed={isFiveOnlyActive}
+                className={`rounded-xl border px-2.5 py-2 text-xs font-medium transition-colors ${
+                  isFiveOnlyActive
+                    ? 'border-amber-500 bg-amber-500/15 text-amber-300'
+                    : 'border-zinc-800 bg-zinc-950/80 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100'
+                }`}
+              >
+                Solo 5★
+              </button>
               {hasActiveFilters && (
                 <button
                   type="button"
                   onClick={resetFilters}
                   title="Limpiar filtros"
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2.5 text-sm text-zinc-300 transition-colors hover:border-amber-500/40 hover:text-amber-300 md:w-auto"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-xs font-medium text-zinc-300 transition-colors hover:border-amber-500/40 hover:text-amber-300"
                 >
-                  <FilterX className="h-4 w-4" />
-                  <span>Limpiar filtros</span>
+                  <FilterX className="h-3.5 w-3.5" />
+                  <span>Limpiar</span>
                 </button>
               )}
             </div>

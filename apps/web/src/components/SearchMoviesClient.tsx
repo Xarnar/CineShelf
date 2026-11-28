@@ -479,7 +479,7 @@ export function SearchMoviesClient({
       <div
         role="tablist"
         aria-label="Modo de búsqueda en TMDB"
-        className="inline-flex w-full flex-col gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/70 p-1.5 sm:w-auto sm:flex-row"
+        className="inline-flex w-full flex-col gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/70 p-1.5 sm:w-auto sm:flex-row sm:flex-wrap"
       >
         <button
           type="button"
@@ -528,7 +528,7 @@ export function SearchMoviesClient({
       {mode === 'search' ? (
         <form onSubmit={handleFormSubmit} className="relative">
           <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="relative flex-1">
+            <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-4 h-5 w-5 -translate-y-1/2 text-zinc-400" />
               <input
                 type="search"
@@ -561,7 +561,7 @@ export function SearchMoviesClient({
       ) : mode === 'person' ? (
         <form onSubmit={handlePersonSubmit} className="relative">
           <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="relative flex-1">
+            <div className="relative min-w-0 flex-1">
               <User className="pointer-events-none absolute top-1/2 left-4 h-5 w-5 -translate-y-1/2 text-zinc-400" />
               <input
                 type="search"
@@ -820,9 +820,9 @@ export function SearchMoviesClient({
       {mode === 'person' && selectedPerson && (
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4">
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               {getTmdbImageUrl(selectedPerson.profile_path, 'w185') ? (
-                <div className="relative h-12 w-12 overflow-hidden rounded-full border border-zinc-700 bg-zinc-950">
+                <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-full border border-zinc-700 bg-zinc-950">
                   <Image
                     src={getTmdbImageUrl(selectedPerson.profile_path, 'w185')!}
                     alt={selectedPerson.name}
@@ -832,12 +832,12 @@ export function SearchMoviesClient({
                   />
                 </div>
               ) : (
-                <div className="flex h-12 w-12 items-center justify-center rounded-full border border-zinc-700 bg-zinc-950 text-zinc-500">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-zinc-700 bg-zinc-950 text-zinc-500">
                   <User className="h-6 w-6" />
                 </div>
               )}
-              <div>
-                <h2 className="text-base font-semibold text-zinc-100">
+              <div className="min-w-0">
+                <h2 className="truncate text-base font-semibold text-zinc-100">
                   Filmografía de {selectedPerson.name}
                 </h2>
                 <p className="text-xs text-zinc-400">
@@ -1021,7 +1021,7 @@ export function SearchMoviesClient({
 
       {mode !== 'person' && results.length > 0 && (
         <div className="space-y-6">
-          <div className="flex items-center justify-between text-xs text-zinc-400">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
             <span>
               Mostrando <strong className="text-zinc-200">{results.length}</strong>{' '}
               de <strong className="text-zinc-200">{totalResults}</strong>{' '}
@@ -1138,7 +1138,7 @@ export function SearchMoviesClient({
           </div>
 
           {totalPages > 1 && (
-            <div className="flex items-center justify-center gap-3 pt-2">
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => handlePageChange(page - 1)}

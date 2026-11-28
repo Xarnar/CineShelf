@@ -114,5 +114,5 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
 
 ## Mejoras Futuras / Post-MVP (Ideas del usuario)
 
-- [ ] **UX de `🎲 ¿Qué veo hoy?`:** Mejorar la visualización del sorteo para que las películas no aparezcan simplemente una tras otra en el mismo espacio (ej. carrusel/ruleta horizontal, tarjetas deslizantes o revelación más cinematográfica).
+- [x] **UX de `🎲 ¿Qué veo hoy?`:** Mejorar la visualización del sorteo para que las películas no aparezcan simplemente una tras otra en el mismo espacio (ej. carrusel/ruleta horizontal, tarjetas deslizantes o revelación más cinematográfica).
 - [ ] **Sincronización en vivo (Supabase Realtime):** Suscripción `postgres_changes` sobre `user_movies` y `lists` para que los cambios hechos en un dispositivo se reflejen automáticamente en el otro sin recargar.

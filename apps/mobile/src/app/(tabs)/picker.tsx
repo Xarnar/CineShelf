@@ -12,10 +12,14 @@ import {
 } from '@cineshelf/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Dimensions,
+  Easing,
   Image,
+  type LayoutChangeEvent,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -50,6 +54,64 @@ const RUNTIME_OPTIONS: Array<{ value: number | null; label: string }> = [
   { value: 150, label: '≤ 150 min' },
 ];
 
+const ROULETTE_CARD_WIDTH = 104;
+const ROULETTE_CARD_GAP = 12;
+const ROULETTE_CARD_STEP = ROULETTE_CARD_WIDTH + ROULETTE_CARD_GAP;
+const ROULETTE_CARD_HEIGHT = 156;
+const ROULETTE_STRIP_LENGTH = 20;
+const ROULETTE_TARGET_INDEX = 16;
+const ROULETTE_DURATION_MS = 2200;
+
+function buildRouletteStrip(
+  candidates: UserMovieWithDetails[],
+  picked: UserMovieWithDetails
+): UserMovieWithDetails[] {
+  const strip: UserMovieWithDetails[] = [];
+  for (let i = 0; i < ROULETTE_STRIP_LENGTH; i += 1) {
+    if (i === ROULETTE_TARGET_INDEX) {
+      strip.push(picked);
+      continue;
+    }
+
+    const prevId = i > 0 ? strip[i - 1]?.tmdb_id : undefined;
+    const isAdjacentToTarget =
+      i === ROULETTE_TARGET_INDEX - 1 || i === ROULETTE_TARGET_INDEX + 1;
+
+    const pool = candidates.filter((item) => {
+      if (candidates.length > 1 && item.tmdb_id === prevId) {
+        return false;
+      }
+      if (
+        candidates.length > 2 &&
+        isAdjacentToTarget &&
+        item.tmdb_id === picked.tmdb_id
+      ) {
+        return false;
+      }
+      if (
+        candidates.length === 2 &&
+        i === ROULETTE_TARGET_INDEX - 1 &&
+        item.tmdb_id === picked.tmdb_id
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    const source = pool.length > 0 ? pool : candidates;
+    const chosen =
+      source[Math.floor(Math.random() * source.length)] ?? picked;
+    strip.push(chosen);
+  }
+  return strip;
+}
+
+function getRouletteTranslateX(index: number, viewportWidth: number): number {
+  return (
+    viewportWidth / 2 - (index * ROULETTE_CARD_STEP + ROULETTE_CARD_WIDTH / 2)
+  );
+}
+
 export default function PickerScreen() {
   const { user } = useAuth();
   const router = useRouter();
@@ -63,6 +125,12 @@ export default function PickerScreen() {
   const [maxRuntime, setMaxRuntime] = useState<number | null>(null);
   const [respectSagaOrder, setRespectSagaOrder] = useState(true);
   const [picked, setPicked] = useState<UserMovieWithDetails | null>(null);
+  const [isSpinning, setIsSpinning] = useState(false);
+  const [rouletteStrip, setRouletteStrip] = useState<UserMovieWithDetails[]>([]);
+  const [carouselWidth, setCarouselWidth] = useState(0);
+
+  const translateX = useRef(new Animated.Value(0)).current;
+  const spinIdRef = useRef(0);
 
   const loadLibrary = useCallback(
     async (refresh = false) => {
@@ -111,11 +179,94 @@ export default function PickerScreen() {
     [items, filters]
   );
 
+  const clearRoulette = useCallback(() => {
+    spinIdRef.current += 1;
+    translateX.stopAnimation();
+    setIsSpinning(false);
+    setRouletteStrip([]);
+    setPicked(null);
+  }, [translateX]);
+
+  useEffect(() => {
+    return () => {
+      spinIdRef.current += 1;
+      translateX.stopAnimation();
+    };
+  }, [translateX]);
+
+  const handleCarouselLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const nextWidth = event.nativeEvent.layout.width;
+      setCarouselWidth(nextWidth);
+      if (!isSpinning && rouletteStrip.length > 0 && nextWidth > 0) {
+        translateX.setValue(
+          getRouletteTranslateX(ROULETTE_TARGET_INDEX, nextWidth)
+        );
+      }
+    },
+    [isSpinning, rouletteStrip.length, translateX]
+  );
+
   const handlePick = useCallback(() => {
+    if (isSpinning || matchingMovies.length === 0) {
+      return;
+    }
+
     const exclude = picked ? [picked.tmdb_id] : undefined;
     const result = pickRandomMovie(items, filters, exclude);
-    setPicked(result.picked);
-  }, [items, filters, picked]);
+
+    if (!result.picked) {
+      clearRoulette();
+      return;
+    }
+
+    const chosen = result.picked;
+
+    if (matchingMovies.length === 1) {
+      spinIdRef.current += 1;
+      translateX.stopAnimation();
+      setRouletteStrip([]);
+      setIsSpinning(false);
+      setPicked(chosen);
+      return;
+    }
+
+    const strip = buildRouletteStrip(matchingMovies, chosen);
+    const effectiveWidth =
+      carouselWidth > 0
+        ? carouselWidth
+        : Dimensions.get('window').width - spacing.lg * 2;
+    const currentSpinId = ++spinIdRef.current;
+
+    setPicked(null);
+    setRouletteStrip(strip);
+    setIsSpinning(true);
+
+    translateX.stopAnimation();
+    translateX.setValue(getRouletteTranslateX(1, effectiveWidth));
+
+    Animated.timing(translateX, {
+      toValue: getRouletteTranslateX(ROULETTE_TARGET_INDEX, effectiveWidth),
+      duration: ROULETTE_DURATION_MS,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start(() => {
+      if (spinIdRef.current !== currentSpinId) {
+        return;
+      }
+      setIsSpinning(false);
+      setPicked(chosen);
+    });
+  }, [
+    isSpinning,
+    matchingMovies,
+    picked,
+    items,
+    filters,
+    clearRoulette,
+    translateX,
+    carouselWidth,
+  ]);
 
   if (isLoading) {
     return (
@@ -159,7 +310,10 @@ export default function PickerScreen() {
             return (
               <Pressable
                 key={opt.value}
-                onPress={() => setStatus(opt.value)}
+                onPress={() => {
+                  setStatus(opt.value);
+                  clearRoulette();
+                }}
                 style={[styles.chip, active && styles.chipActive]}
               >
                 <Text style={[styles.chipText, active && styles.chipTextActive]}>
@@ -175,7 +329,10 @@ export default function PickerScreen() {
         <Text style={styles.filterLabel}>Género</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
           <Pressable
-            onPress={() => setGenre('all')}
+            onPress={() => {
+              setGenre('all');
+              clearRoulette();
+            }}
             style={[styles.chip, genre === 'all' && styles.chipActive]}
           >
             <Text style={[styles.chipText, genre === 'all' && styles.chipTextActive]}>
@@ -187,7 +344,10 @@ export default function PickerScreen() {
             return (
               <Pressable
                 key={genreName}
-                onPress={() => setGenre(genreName)}
+                onPress={() => {
+                  setGenre(genreName);
+                  clearRoulette();
+                }}
                 style={[styles.chip, active && styles.chipActive]}
               >
                 <Text style={[styles.chipText, active && styles.chipTextActive]}>
@@ -207,7 +367,10 @@ export default function PickerScreen() {
             return (
               <Pressable
                 key={opt.value}
-                onPress={() => setDownloadStatus(opt.value)}
+                onPress={() => {
+                  setDownloadStatus(opt.value);
+                  clearRoulette();
+                }}
                 style={[styles.chip, active && styles.chipActive]}
               >
                 <Text style={[styles.chipText, active && styles.chipTextActive]}>
@@ -227,7 +390,10 @@ export default function PickerScreen() {
             return (
               <Pressable
                 key={String(opt.value)}
-                onPress={() => setMaxRuntime(opt.value)}
+                onPress={() => {
+                  setMaxRuntime(opt.value);
+                  clearRoulette();
+                }}
                 style={[styles.chip, active && styles.chipActive]}
               >
                 <Text style={[styles.chipText, active && styles.chipTextActive]}>
@@ -245,7 +411,7 @@ export default function PickerScreen() {
           value={respectSagaOrder}
           onValueChange={(value) => {
             setRespectSagaOrder(value);
-            setPicked(null);
+            clearRoulette();
           }}
           trackColor={{ false: colors.border, true: colors.primary }}
           thumbColor={colors.text}
@@ -254,20 +420,100 @@ export default function PickerScreen() {
 
       <Pressable
         onPress={handlePick}
-        disabled={matchingMovies.length === 0}
+        disabled={matchingMovies.length === 0 || isSpinning}
         style={({ pressed }) => [
           styles.pickButton,
-          matchingMovies.length === 0 && styles.pickButtonDisabled,
+          (matchingMovies.length === 0 || isSpinning) &&
+            styles.pickButtonDisabled,
           pressed && styles.pressed,
         ]}
       >
         <Ionicons name="dice" size={20} color={colors.primaryText} />
         <Text style={styles.pickButtonText}>
-          {picked ? 'Volver a sortear' : 'Sortear película'}
+          {isSpinning
+            ? 'Sorteando...'
+            : picked
+              ? 'Volver a sortear'
+              : 'Sortear película'}
         </Text>
       </Pressable>
 
-      {picked ? (
+      {rouletteStrip.length > 0 ? (
+        <View style={styles.rouletteSection}>
+          <View style={styles.rouletteHeader}>
+            <Text style={styles.rouletteBadge}>
+              {isSpinning ? 'Girando ruleta...' : '¡Película seleccionada!'}
+            </Text>
+            <Text style={styles.rouletteCount}>
+              {matchingMovies.length} candidatas
+            </Text>
+          </View>
+
+          <View
+            onLayout={handleCarouselLayout}
+            style={styles.rouletteViewport}
+          >
+            <Animated.View
+              style={[
+                styles.rouletteTrack,
+                { transform: [{ translateX }] },
+              ]}
+            >
+              {rouletteStrip.map((item, index) => {
+                const cardPosterUrl = getTmdbImageUrl(
+                  item.movie.poster_path,
+                  'w342'
+                );
+                const isWinner =
+                  !isSpinning && index === ROULETTE_TARGET_INDEX;
+                const isDimmed =
+                  !isSpinning && index !== ROULETTE_TARGET_INDEX;
+
+                return (
+                  <View
+                    key={`${item.tmdb_id}-${index}`}
+                    style={[
+                      styles.rouletteCard,
+                      isWinner && styles.rouletteCardWinner,
+                      isDimmed && styles.rouletteCardDimmed,
+                    ]}
+                  >
+                    {cardPosterUrl ? (
+                      <Image
+                        source={{ uri: cardPosterUrl }}
+                        style={styles.roulettePoster}
+                      />
+                    ) : (
+                      <View style={styles.rouletteFallback}>
+                        <Ionicons
+                          name="film-outline"
+                          size={24}
+                          color={colors.textMuted}
+                        />
+                        <Text
+                          style={styles.rouletteFallbackTitle}
+                          numberOfLines={2}
+                        >
+                          {item.movie.title}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+            </Animated.View>
+
+            <View pointerEvents="none" style={styles.rouletteOverlay}>
+              <View style={styles.rouletteFrame}>
+                <View style={styles.roulettePipTop} />
+                <View style={styles.roulettePipBottom} />
+              </View>
+            </View>
+          </View>
+        </View>
+      ) : null}
+
+      {!isSpinning && picked ? (
         <View style={styles.resultCard}>
           <View style={styles.resultTop}>
             {pickedPosterUrl ? (
@@ -400,6 +646,107 @@ const styles = StyleSheet.create({
     color: colors.primaryText,
     fontSize: 16,
     fontWeight: '800',
+  },
+  rouletteSection: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  rouletteHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  rouletteBadge: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primaryLight,
+    textTransform: 'uppercase',
+  },
+  rouletteCount: {
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  rouletteViewport: {
+    position: 'relative',
+    overflow: 'hidden',
+    height: ROULETTE_CARD_HEIGHT + 24,
+    justifyContent: 'center',
+    backgroundColor: colors.background,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  rouletteTrack: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: ROULETTE_CARD_GAP,
+  },
+  rouletteCard: {
+    width: ROULETTE_CARD_WIDTH,
+    height: ROULETTE_CARD_HEIGHT,
+    borderRadius: radii.md,
+    overflow: 'hidden',
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  rouletteCardWinner: {
+    borderColor: colors.primary,
+    borderWidth: 2,
+  },
+  rouletteCardDimmed: {
+    opacity: 0.4,
+  },
+  roulettePoster: {
+    width: '100%',
+    height: '100%',
+  },
+  rouletteFallback: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.xs,
+    gap: 6,
+  },
+  rouletteFallbackTitle: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    textAlign: 'center',
+  },
+  rouletteOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rouletteFrame: {
+    width: ROULETTE_CARD_WIDTH + 8,
+    height: ROULETTE_CARD_HEIGHT + 8,
+    borderRadius: radii.md + 2,
+    borderWidth: 2.5,
+    borderColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  roulettePipTop: {
+    width: 10,
+    height: 10,
+    backgroundColor: colors.primary,
+    transform: [{ translateY: -5 }, { rotate: '45deg' }],
+  },
+  roulettePipBottom: {
+    width: 10,
+    height: 10,
+    backgroundColor: colors.primary,
+    transform: [{ translateY: 5 }, { rotate: '45deg' }],
   },
   resultCard: {
     backgroundColor: colors.surface,

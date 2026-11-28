@@ -84,6 +84,64 @@ const DOWNLOAD_BADGE_CLASSES: Record<DownloadStatus, string> = {
   downloaded: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
 };
 
+const ROULETTE_CARD_WIDTH = 112;
+const ROULETTE_CARD_GAP = 12;
+const ROULETTE_CARD_STEP = ROULETTE_CARD_WIDTH + ROULETTE_CARD_GAP;
+const ROULETTE_CARD_HEIGHT = 168;
+const ROULETTE_STRIP_LENGTH = 20;
+const ROULETTE_TARGET_INDEX = 16;
+const ROULETTE_TRANSITION_MS = 2400;
+
+function buildRouletteStrip(
+  candidates: UserMovieWithDetails[],
+  picked: UserMovieWithDetails
+): UserMovieWithDetails[] {
+  const strip: UserMovieWithDetails[] = [];
+  for (let i = 0; i < ROULETTE_STRIP_LENGTH; i += 1) {
+    if (i === ROULETTE_TARGET_INDEX) {
+      strip.push(picked);
+      continue;
+    }
+
+    const prevId = i > 0 ? strip[i - 1]?.tmdb_id : undefined;
+    const isAdjacentToTarget =
+      i === ROULETTE_TARGET_INDEX - 1 || i === ROULETTE_TARGET_INDEX + 1;
+
+    const pool = candidates.filter((item) => {
+      if (candidates.length > 1 && item.tmdb_id === prevId) {
+        return false;
+      }
+      if (
+        candidates.length > 2 &&
+        isAdjacentToTarget &&
+        item.tmdb_id === picked.tmdb_id
+      ) {
+        return false;
+      }
+      if (
+        candidates.length === 2 &&
+        i === ROULETTE_TARGET_INDEX - 1 &&
+        item.tmdb_id === picked.tmdb_id
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    const source = pool.length > 0 ? pool : candidates;
+    const chosen =
+      source[Math.floor(Math.random() * source.length)] ?? picked;
+    strip.push(chosen);
+  }
+  return strip;
+}
+
+function getRouletteTranslateX(index: number, viewportWidth: number): number {
+  return (
+    viewportWidth / 2 - (index * ROULETTE_CARD_STEP + ROULETTE_CARD_WIDTH / 2)
+  );
+}
+
 export function RandomPickerClient({
   initialItems,
   loadError,
@@ -94,12 +152,20 @@ export function RandomPickerClient({
     null
   );
   const [isSpinning, setIsSpinning] = useState(false);
-  const [previewMovie, setPreviewMovie] = useState<UserMovieWithDetails | null>(
-    null
+  const [rouletteStrip, setRouletteStrip] = useState<UserMovieWithDetails[]>(
+    []
   );
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const [transitionEnabled, setTransitionEnabled] = useState(false);
+  const [targetIndexActive, setTargetIndexActive] = useState(false);
 
-  const spinIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const rafOneRef = useRef<number | null>(null);
+  const rafTwoRef = useRef<number | null>(null);
   const spinTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingPickedRef = useRef<UserMovieWithDetails | null>(null);
+  const spinIdRef = useRef(0);
 
   const availableGenres = useMemo(
     () => extractAvailableGenres(initialItems),
@@ -120,9 +186,13 @@ export function RandomPickerClient({
     filters.respectSagaOrder !== DEFAULT_FILTERS.respectSagaOrder;
 
   function clearSpinTimers() {
-    if (spinIntervalRef.current) {
-      clearInterval(spinIntervalRef.current);
-      spinIntervalRef.current = null;
+    if (rafOneRef.current !== null) {
+      cancelAnimationFrame(rafOneRef.current);
+      rafOneRef.current = null;
+    }
+    if (rafTwoRef.current !== null) {
+      cancelAnimationFrame(rafTwoRef.current);
+      rafTwoRef.current = null;
     }
     if (spinTimeoutRef.current) {
       clearTimeout(spinTimeoutRef.current);
@@ -130,11 +200,61 @@ export function RandomPickerClient({
     }
   }
 
+  function clearRouletteState() {
+    spinIdRef.current += 1;
+    clearSpinTimers();
+    pendingPickedRef.current = null;
+    setIsSpinning(false);
+    setTransitionEnabled(false);
+    setTargetIndexActive(false);
+    setRouletteStrip([]);
+    setPickedMovie(null);
+  }
+
   useEffect(() => {
     return () => {
       clearSpinTimers();
     };
   }, []);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el || rouletteStrip.length === 0) {
+      return;
+    }
+
+    const updateWidth = () => {
+      if (viewportRef.current) {
+        setViewportWidth(viewportRef.current.clientWidth);
+      }
+    };
+
+    updateWidth();
+
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', updateWidth);
+      return () => window.removeEventListener('resize', updateWidth);
+    }
+
+    const observer = new ResizeObserver(() => {
+      updateWidth();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [rouletteStrip.length]);
+
+  function finishSpin(expectedSpinId: number) {
+    if (spinIdRef.current !== expectedSpinId) {
+      return;
+    }
+    clearSpinTimers();
+    const winner = pendingPickedRef.current;
+    pendingPickedRef.current = null;
+    setIsSpinning(false);
+    if (winner) {
+      setPickedMovie(winner);
+    }
+  }
 
   function runPick(excludeCurrent: boolean) {
     if (matchingMovies.length === 0 || isSpinning) {
@@ -148,54 +268,60 @@ export function RandomPickerClient({
     const { picked } = pickRandomMovie(initialItems, filters, excludeTmdbIds);
 
     if (!picked) {
-      setPickedMovie(null);
+      clearRouletteState();
       return;
     }
 
     if (matchingMovies.length === 1) {
+      pendingPickedRef.current = null;
+      setRouletteStrip([]);
+      setIsSpinning(false);
+      setTransitionEnabled(false);
+      setTargetIndexActive(false);
       setPickedMovie(picked);
-      setPreviewMovie(null);
       return;
     }
 
+    const currentSpinId = ++spinIdRef.current;
+    const strip = buildRouletteStrip(matchingMovies, picked);
+    pendingPickedRef.current = picked;
+
+    setPickedMovie(null);
+    setTransitionEnabled(false);
+    setTargetIndexActive(false);
+    setRouletteStrip(strip);
     setIsSpinning(true);
-    let step = 0;
-    setPreviewMovie(matchingMovies[0] ?? picked);
 
-    spinIntervalRef.current = setInterval(() => {
-      step += 1;
-      const randomCandidate =
-        matchingMovies[Math.floor(Math.random() * matchingMovies.length)] ??
-        picked;
-      setPreviewMovie(randomCandidate);
+    rafOneRef.current = requestAnimationFrame(() => {
+      if (spinIdRef.current !== currentSpinId) return;
+      const measuredWidth = viewportRef.current?.clientWidth ?? 320;
+      setViewportWidth(measuredWidth);
 
-      if (step >= 7) {
-        clearSpinTimers();
-        setPreviewMovie(null);
-        setPickedMovie(picked);
-        setIsSpinning(false);
-      }
-    }, 75);
+      rafTwoRef.current = requestAnimationFrame(() => {
+        if (spinIdRef.current !== currentSpinId) return;
+        setTransitionEnabled(true);
+        setTargetIndexActive(true);
+      });
+    });
 
     spinTimeoutRef.current = setTimeout(() => {
-      clearSpinTimers();
-      setPreviewMovie(null);
-      setPickedMovie(picked);
-      setIsSpinning(false);
-    }, 620);
+      finishSpin(currentSpinId);
+    }, ROULETTE_TRANSITION_MS + 150);
   }
 
   function resetFilters() {
-    clearSpinTimers();
-    setIsSpinning(false);
-    setPreviewMovie(null);
+    clearRouletteState();
     setFilters(DEFAULT_FILTERS);
-    setPickedMovie(null);
   }
 
-  const displayedMovie = isSpinning ? previewMovie : pickedMovie;
-  const posterUrl = displayedMovie
-    ? getTmdbImageUrl(displayedMovie.movie.poster_path, 'w500')
+  const effectiveViewportWidth = viewportWidth > 0 ? viewportWidth : 320;
+  const activeRouletteIndex = targetIndexActive ? ROULETTE_TARGET_INDEX : 1;
+  const rouletteTranslateX = getRouletteTranslateX(
+    activeRouletteIndex,
+    effectiveViewportWidth
+  );
+  const posterUrl = pickedMovie
+    ? getTmdbImageUrl(pickedMovie.movie.poster_path, 'w500')
     : null;
 
   return (
@@ -269,7 +395,7 @@ export function RandomPickerClient({
                       ...prev,
                       status: event.target.value as 'all' | MovieStatus,
                     }));
-                    setPickedMovie(null);
+                    clearRouletteState();
                   }}
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950/90 px-3 py-2.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none"
                 >
@@ -296,7 +422,7 @@ export function RandomPickerClient({
                       ...prev,
                       genre: event.target.value,
                     }));
-                    setPickedMovie(null);
+                    clearRouletteState();
                   }}
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950/90 px-3 py-2.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none"
                 >
@@ -326,7 +452,7 @@ export function RandomPickerClient({
                         | 'all'
                         | DownloadStatus,
                     }));
-                    setPickedMovie(null);
+                    clearRouletteState();
                   }}
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950/90 px-3 py-2.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none"
                 >
@@ -358,7 +484,7 @@ export function RandomPickerClient({
                       ...prev,
                       maxRuntime: value === 'any' ? null : Number(value),
                     }));
-                    setPickedMovie(null);
+                    clearRouletteState();
                   }}
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950/90 px-3 py-2.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none"
                 >
@@ -390,7 +516,7 @@ export function RandomPickerClient({
                       ...prev,
                       minRating: value === 'any' ? null : Number(value),
                     }));
-                    setPickedMovie(null);
+                    clearRouletteState();
                   }}
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950/90 px-3 py-2.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none"
                 >
@@ -420,7 +546,7 @@ export function RandomPickerClient({
                     ...prev,
                     respectSagaOrder: !prev.respectSagaOrder,
                   }));
-                  setPickedMovie(null);
+                  clearRouletteState();
                 }}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus:outline-none focus:ring-2 focus:ring-amber-500/40 ${
                   filters.respectSagaOrder
@@ -488,146 +614,259 @@ export function RandomPickerClient({
                 </button>
               )}
             </div>
-          ) : displayedMovie ? (
-            <section
-              aria-live="polite"
-              className={`overflow-hidden rounded-2xl border bg-zinc-900/80 transition-all ${
-                isSpinning
-                  ? 'border-amber-500/60 ring-2 ring-amber-500/20'
-                  : 'border-zinc-800'
-              }`}
-            >
-              <div className="grid grid-cols-1 gap-6 p-6 md:grid-cols-[220px_1fr]">
-                <div className="relative mx-auto aspect-[2/3] w-48 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 md:mx-0 md:w-full">
-                  {posterUrl ? (
-                    <Image
-                      src={posterUrl}
-                      alt={displayedMovie.movie.title}
-                      fill
-                      sizes="(max-width: 768px) 192px, 220px"
-                      className={`object-cover transition-opacity duration-150 ${
-                        isSpinning ? 'opacity-75' : 'opacity-100'
-                      }`}
-                    />
-                  ) : (
-                    <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-zinc-600">
-                      <Film className="h-10 w-10" />
-                      <span className="text-xs">Sin póster</span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex flex-col justify-between gap-5">
-                  <div className="space-y-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-300">
-                        <Sparkles className="h-3.5 w-3.5" />
-                        <span>
-                          {isSpinning ? 'Sorteando...' : 'Tu elección de hoy'}
-                        </span>
+          ) : (
+            <div className="space-y-6">
+              {rouletteStrip.length > 0 && (
+                <section
+                  aria-live="polite"
+                  className={`overflow-hidden rounded-2xl border bg-zinc-900/80 p-4 sm:p-5 transition-colors ${
+                    isSpinning
+                      ? 'border-amber-500/60 ring-2 ring-amber-500/20'
+                      : 'border-amber-500/40'
+                  }`}
+                >
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-300">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>
+                        {isSpinning
+                          ? 'Girando ruleta...'
+                          : '¡Película seleccionada!'}
                       </span>
+                    </span>
+                    <span className="text-xs text-zinc-400">
+                      {matchingMovies.length} candidatas
+                    </span>
+                  </div>
 
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${
-                          STATUS_BADGE_CLASSES[displayedMovie.status]
-                        }`}
-                      >
-                        {MOVIE_STATUS_LABELS[displayedMovie.status].label}
-                      </span>
-
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${
-                          DOWNLOAD_BADGE_CLASSES[displayedMovie.download_status]
-                        }`}
-                      >
-                        {
-                          DOWNLOAD_STATUS_LABELS[displayedMovie.download_status]
-                            .label
+                  <div
+                    ref={viewportRef}
+                    className="relative w-full overflow-hidden rounded-xl border border-zinc-800/90 bg-zinc-950/90 py-4"
+                  >
+                    <div
+                      ref={trackRef}
+                      onTransitionEnd={(event) => {
+                        if (
+                          event.propertyName === 'transform' &&
+                          event.target === trackRef.current &&
+                          isSpinning
+                        ) {
+                          finishSpin(spinIdRef.current);
                         }
-                      </span>
+                      }}
+                      style={{
+                        gap: `${ROULETTE_CARD_GAP}px`,
+                        transform: `translate3d(${rouletteTranslateX}px, 0, 0)`,
+                        transition: transitionEnabled
+                          ? `transform ${ROULETTE_TRANSITION_MS}ms cubic-bezier(0.12, 0.85, 0.22, 1)`
+                          : 'none',
+                      }}
+                      className="flex items-center will-change-transform"
+                    >
+                      {rouletteStrip.map((item, index) => {
+                        const cardPosterUrl = getTmdbImageUrl(
+                          item.movie.poster_path,
+                          'w342'
+                        );
+                        const isWinner =
+                          !isSpinning && index === ROULETTE_TARGET_INDEX;
+                        const isDimmed =
+                          !isSpinning && index !== ROULETTE_TARGET_INDEX;
 
-                      {displayedMovie.rating !== null && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300">
-                          <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                          <span>
-                            {displayedMovie.rating.toFixed(1).replace('.0', '')}
-                          </span>
-                        </span>
+                        return (
+                          <div
+                            key={`${item.tmdb_id}-${index}`}
+                            style={{
+                              width: `${ROULETTE_CARD_WIDTH}px`,
+                              height: `${ROULETTE_CARD_HEIGHT}px`,
+                            }}
+                            className={`relative shrink-0 overflow-hidden rounded-xl border bg-zinc-900 transition-all duration-300 ${
+                              isWinner
+                                ? 'scale-[1.03] border-amber-400 shadow-lg shadow-amber-500/25 ring-2 ring-amber-400/50'
+                                : 'border-zinc-800'
+                            } ${isDimmed ? 'opacity-40' : 'opacity-100'}`}
+                          >
+                            {cardPosterUrl ? (
+                              <Image
+                                src={cardPosterUrl}
+                                alt={item.movie.title}
+                                fill
+                                sizes="112px"
+                                className="object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-2 text-center text-zinc-500">
+                                <Film className="h-6 w-6" />
+                                <span className="line-clamp-2 text-[11px] font-medium text-zinc-400">
+                                  {item.movie.title}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-zinc-950 to-transparent sm:w-16"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-zinc-950 to-transparent sm:w-16"
+                    />
+
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        width: `${ROULETTE_CARD_WIDTH + 10}px`,
+                        height: `${ROULETTE_CARD_HEIGHT + 10}px`,
+                      }}
+                      className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-xl border-2 border-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.35)]"
+                    >
+                      <span className="absolute -top-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 bg-amber-400" />
+                      <span className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 bg-amber-400" />
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {!isSpinning && pickedMovie ? (
+                <section
+                  aria-live="polite"
+                  className="overflow-hidden rounded-2xl border border-amber-500/40 bg-zinc-900/85 shadow-lg shadow-amber-500/5"
+                >
+                  <div className="grid grid-cols-1 gap-6 p-6 md:grid-cols-[220px_1fr]">
+                    <div className="relative mx-auto aspect-[2/3] w-48 overflow-hidden rounded-xl border border-amber-500/30 bg-zinc-950 md:mx-0 md:w-full">
+                      {posterUrl ? (
+                        <Image
+                          src={posterUrl}
+                          alt={pickedMovie.movie.title}
+                          fill
+                          sizes="(max-width: 768px) 192px, 220px"
+                          className="object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-zinc-600">
+                          <Film className="h-10 w-10" />
+                          <span className="text-xs">Sin póster</span>
+                        </div>
                       )}
                     </div>
 
-                    <div>
-                      <h2 className="text-2xl font-bold tracking-tight text-zinc-100 sm:text-3xl">
-                        {displayedMovie.movie.title}
-                      </h2>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-zinc-400">
-                        {displayedMovie.movie.release_year && (
-                          <span>{displayedMovie.movie.release_year}</span>
-                        )}
-                        {displayedMovie.movie.runtime && (
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="h-3.5 w-3.5 text-zinc-500" />
-                            <span>{displayedMovie.movie.runtime} min</span>
+                    <div className="flex flex-col justify-between gap-5">
+                      <div className="space-y-4">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-300">
+                            <Sparkles className="h-3.5 w-3.5" />
+                            <span>Tu elección de hoy</span>
                           </span>
+
+                          <span
+                            className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${
+                              STATUS_BADGE_CLASSES[pickedMovie.status]
+                            }`}
+                          >
+                            {MOVIE_STATUS_LABELS[pickedMovie.status].label}
+                          </span>
+
+                          <span
+                            className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${
+                              DOWNLOAD_BADGE_CLASSES[pickedMovie.download_status]
+                            }`}
+                          >
+                            {
+                              DOWNLOAD_STATUS_LABELS[pickedMovie.download_status]
+                                .label
+                            }
+                          </span>
+
+                          {pickedMovie.rating !== null && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300">
+                              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                              <span>
+                                {pickedMovie.rating
+                                  .toFixed(1)
+                                  .replace('.0', '')}
+                              </span>
+                            </span>
+                          )}
+                        </div>
+
+                        <div>
+                          <h2 className="text-2xl font-bold tracking-tight text-zinc-100 sm:text-3xl">
+                            {pickedMovie.movie.title}
+                          </h2>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-zinc-400">
+                            {pickedMovie.movie.release_year && (
+                              <span>{pickedMovie.movie.release_year}</span>
+                            )}
+                            {pickedMovie.movie.runtime && (
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="h-3.5 w-3.5 text-zinc-500" />
+                                <span>{pickedMovie.movie.runtime} min</span>
+                              </span>
+                            )}
+                            {pickedMovie.movie.director && (
+                              <span>Dir. {pickedMovie.movie.director}</span>
+                            )}
+                          </div>
+                        </div>
+
+                        {pickedMovie.movie.genres.length > 0 && (
+                          <div className="flex flex-wrap gap-2">
+                            {pickedMovie.movie.genres.map((genre) => (
+                              <span
+                                key={genre.id}
+                                className="rounded-lg border border-zinc-800 bg-zinc-950/80 px-2.5 py-1 text-xs font-medium text-zinc-300"
+                              >
+                                {genre.name}
+                              </span>
+                            ))}
+                          </div>
                         )}
-                        {displayedMovie.movie.director && (
-                          <span>Dir. {displayedMovie.movie.director}</span>
-                        )}
+
+                        <p className="text-sm leading-relaxed text-zinc-300">
+                          {pickedMovie.movie.overview?.trim() ||
+                            'Esta película no tiene sinopsis disponible.'}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3 border-t border-zinc-800/80 pt-4">
+                        <Link
+                          href={`/movies/${pickedMovie.tmdb_id}`}
+                          className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400"
+                        >
+                          <span>Ver ficha completa</span>
+                          <ArrowRight className="h-4 w-4" />
+                        </Link>
+
+                        <button
+                          type="button"
+                          onClick={() => runPick(true)}
+                          className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-2.5 text-sm font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800"
+                        >
+                          <RefreshCw className="h-4 w-4" />
+                          <span>Volver a sortear</span>
+                        </button>
                       </div>
                     </div>
-
-                    {displayedMovie.movie.genres.length > 0 && (
-                      <div className="flex flex-wrap gap-2">
-                        {displayedMovie.movie.genres.map((genre) => (
-                          <span
-                            key={genre.id}
-                            className="rounded-lg border border-zinc-800 bg-zinc-950/80 px-2.5 py-1 text-xs font-medium text-zinc-300"
-                          >
-                            {genre.name}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    <p className="text-sm leading-relaxed text-zinc-300">
-                      {displayedMovie.movie.overview?.trim() ||
-                        'Esta película no tiene sinopsis disponible.'}
+                  </div>
+                </section>
+              ) : (
+                !isSpinning && (
+                  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/30 px-6 py-12 text-center">
+                    <Dices className="h-10 w-10 text-amber-400/80" />
+                    <p className="mt-3 text-base font-medium text-zinc-200">
+                      Todo listo para elegir
+                    </p>
+                    <p className="mt-1 text-sm text-zinc-400">
+                      Pulsa «Sortear película» para escoger una al azar entre
+                      las {matchingMovies.length} candidatas.
                     </p>
                   </div>
-
-                  {!isSpinning && (
-                    <div className="flex flex-wrap items-center gap-3 border-t border-zinc-800/80 pt-4">
-                      <Link
-                        href={`/movies/${displayedMovie.tmdb_id}`}
-                        className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400"
-                      >
-                        <span>Ver ficha completa</span>
-                        <ArrowRight className="h-4 w-4" />
-                      </Link>
-
-                      <button
-                        type="button"
-                        onClick={() => runPick(true)}
-                        className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-2.5 text-sm font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800"
-                      >
-                        <RefreshCw className="h-4 w-4" />
-                        <span>Volver a sortear</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </section>
-          ) : (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/30 px-6 py-12 text-center">
-              <Dices className="h-10 w-10 text-amber-400/80" />
-              <p className="mt-3 text-base font-medium text-zinc-200">
-                Todo listo para elegir
-              </p>
-              <p className="mt-1 text-sm text-zinc-400">
-                Pulsa «Sortear película» para escoger una al azar entre las{' '}
-                {matchingMovies.length} candidatas.
-              </p>
+                )
+              )}
             </div>
           )}
         </>

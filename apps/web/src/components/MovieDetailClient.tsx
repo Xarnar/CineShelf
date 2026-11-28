@@ -521,9 +521,9 @@ export function MovieDetailClient({
             </div>
           </div>
 
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <div className="space-y-1">
-              <h1 className="text-2xl font-bold tracking-tight text-zinc-100 sm:text-3xl lg:text-4xl">
+              <h1 className="text-2xl font-bold tracking-tight break-words text-zinc-100 sm:text-3xl lg:text-4xl">
                 {movie.title}
               </h1>
               {movie.original_title && movie.original_title !== movie.title && (
@@ -634,9 +634,9 @@ export function MovieDetailClient({
       {/* Bloque de saga / colección */}
       {movie.collection_id && (collectionLoading || (collection && collection.parts.length > 0)) && (
         <section className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-6 sm:p-8">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Layers className="h-5 w-5 text-amber-400" />
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Layers className="h-5 w-5 shrink-0 text-amber-400" />
               <h2 className="text-lg font-semibold text-zinc-100">
                 Parte de la saga: {collection?.name ?? movie.collection_name ?? 'Colección'}
               </h2>
@@ -709,7 +709,7 @@ export function MovieDetailClient({
       {isPreviewMode ? (
         <section className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-6 sm:p-8">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-1">
+            <div className="min-w-0 space-y-1">
               <h2 className="text-lg font-semibold text-zinc-100">
                 Vista previa de TMDB
               </h2>
@@ -756,7 +756,7 @@ export function MovieDetailClient({
         <>
           <section className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-6 sm:p-8">
         <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
+          <div className="min-w-0">
             <h2 className="text-lg font-semibold text-zinc-100">
               Seguimiento personal
             </h2>
@@ -770,7 +770,7 @@ export function MovieDetailClient({
               type="button"
               onClick={handleRegisterRewatch}
               disabled={rewatching || saving || deleting}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-violet-500/40 bg-violet-500/15 px-4 py-2 text-sm font-semibold text-violet-200 transition-colors hover:bg-violet-500/25 disabled:opacity-50"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-violet-500/40 bg-violet-500/15 px-4 py-2 text-sm font-semibold text-violet-200 transition-colors hover:bg-violet-500/25 disabled:opacity-50"
             >
               <RotateCcw className="h-4 w-4" />
               <span>
@@ -797,11 +797,11 @@ export function MovieDetailClient({
         <form onSubmit={handleSave} className="space-y-6">
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             {/* Estado */}
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <label className="block text-sm font-medium text-zinc-300">
                 Estado
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {STATUS_OPTIONS.map((opt) => {
                   const active = status === opt;
                   return (
@@ -823,7 +823,7 @@ export function MovieDetailClient({
             </div>
 
             {/* Calificación */}
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <label className="block text-sm font-medium text-zinc-300">
                 Calificación
               </label>
