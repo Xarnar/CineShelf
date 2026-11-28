@@ -66,7 +66,7 @@ export function Navbar() {
             alt="CineShelf"
             width={36}
             height={36}
-            className="h-9 w-9 shrink-0 rounded-lg object-cover ring-1 ring-amber-500/30"
+            className="h-9 w-9 shrink-0 object-contain"
           />
           <span className="text-lg font-bold tracking-tight whitespace-nowrap">
             Cine<span className="text-amber-400">Shelf</span>
