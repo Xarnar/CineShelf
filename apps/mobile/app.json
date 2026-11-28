@@ -19,6 +19,7 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.cineshelf.app",
       "adaptiveIcon": {
         "backgroundColor": "#09090b"
       }
