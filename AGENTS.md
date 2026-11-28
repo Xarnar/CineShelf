@@ -9,11 +9,12 @@ Este repositorio contiene **CineShelf**, una herramienta cinematográfica person
 
 ## 1. Arquitectura del Monorepo
 
-- `apps/web` — Aplicación Web en **Next.js (App Router, TypeScript, Tailwind CSS)**.
-- `apps/mobile` — Aplicación Móvil en **Expo / React Native (Expo Router, TypeScript)**.
-- `packages/shared` — Código compartido: tipos TypeScript, esquemas de validación, cliente TMDB, lógica de filtros/selector aleatorio y motor heurístico de recomendaciones.
-- `supabase/` — Migraciones SQL, políticas RLS, tipos de base de datos y Edge Functions.
-- `docs/` — Arquitectura (`ARCHITECTURE.md`) y backlog de tareas (`TASKS.md`).
+- `apps/web` — Aplicación Web / PWA en **Next.js 15 (App Router, TypeScript, Tailwind CSS v4)**.
+- `apps/mobile` — Aplicación Móvil en **Expo SDK 58 / React Native (Expo Router, TypeScript)**.
+- `packages/shared` — Código compartido: tipos TypeScript, validaciones, cliente TMDB, estadísticas, filtros/ruleta (`¿Qué veo hoy?`), listas sugeridas y perfil de gustos.
+- `tools/qbittorrent-sync` — Agente local en Node.js para sincronizar el estado de descargas con qBittorrent WebUI API v2 (incluyendo qBittorrent v5.2+).
+- `supabase/` — Migraciones SQL (`0001_initial_schema.sql`, `0002_sagas_and_cast.sql`) y políticas RLS.
+- `docs/` — Arquitectura (`ARCHITECTURE.md`), backlog de tareas (`TASKS.md`), guía de despliegue (`DEPLOY.md`) y flujo de agentes (`AGENT_WORKFLOW.md`).
 
 Gestor de paquetes: **npm workspaces** (Node 24+).
 
@@ -21,16 +22,17 @@ Gestor de paquetes: **npm workspaces** (Node 24+).
 
 ## 2. Reglas para cualquier Agente
 
-1. **Lee antes de tocar:** Antes de implementar una tarea, lee `docs/ARCHITECTURE.md` y la tarea correspondiente en `docs/TASKS.md`.
+1. **Lee antes de tocar:** Antes de implementar una tarea, lee `docs/ARCHITECTURE.md`, `docs/TASKS.md` y (si aplica) `docs/DEPLOY.md`.
 2. **Scope estricto:** Limítate a los archivos y criterios de aceptación de la tarea asignada. No hagas refactors no solicitados fuera de tu alcance.
-3. **Código compartido primero:** Toda lógica de dominio (tipos de película, estados, cálculos de estadísticas, cliente TMDB, filtros de "¿Qué veo hoy?") va en `packages/shared`, nunca duplicada entre `apps/web` y `apps/mobile`.
+3. **Código compartido primero:** Toda lógica de dominio (tipos de película, estados, estadísticas, cliente TMDB, filtros de "¿Qué veo hoy?", perfil de gustos, listas sugeridas) va en `packages/shared`, nunca duplicada entre `apps/web` y `apps/mobile`.
 4. **Seguridad y secretos:**
-   - Nunca expongas `TMDB_API_KEY` (v3/v4) ni `GEMINI_API_KEY` ni `SUPABASE_SERVICE_ROLE_KEY` en el cliente si puede evitarse; usa Route Handlers de Next.js o Supabase Edge Functions para llamadas con secretos (especialmente Gemini y TMDB).
+   - Nunca expongas `TMDB_API_KEY` ni `GEMINI_API_KEY` ni `SUPABASE_SERVICE_ROLE_KEY` en el cliente ni en el APK móvil; para Gemini en móvil se consume `/api/recommendations` de `apps/web` enviando `Authorization: Bearer <supabase_access_token>`.
    - Todas las tablas de usuario en Supabase deben tener **Row Level Security (RLS)** habilitado con políticas `auth.uid() = user_id`.
+   - Toda migración nueva en `supabase/migrations/` debe ser **aditiva** para no perder datos existentes del usuario.
 5. **Idioma:**
    - Código, nombres de símbolos, tablas, columnas y commits: **inglés** (ej. `user_movies`, `download_status`).
    - UI, textos visibles al usuario y documentación del proyecto: **español**.
 6. **Git y Versionado:**
    - Usa Conventional Commits: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`.
-   - Al terminar una tarea de `docs/TASKS.md`, actualiza su estado (`[x]`) y verifica que el proyecto compile/pase typecheck (`npm run typecheck` o el script correspondiente del workspace).
-7. **MVP vs Extras:** No implementes integraciones de qBittorrent, sagas, calendario o importación/exportación salvo que la tarea lo pida explícitamente (solo deja el campo `download_status` preparado).
+   - Al terminar una tarea de `docs/TASKS.md`, actualiza su estado (`[x]`), verifica `npm run typecheck` y `npm run test` en la raíz, y si modificas `package.json` de cualquier workspace ejecuta `npm install` en la raíz para mantener `package-lock.json` sincronizado con EAS Build / Vercel.
+7. **Alcance actual:** Las Fases 0–9 ya están implementadas (Web/PWA, Android Expo SDK 58, Sagas, Cast, Recomendaciones IA anti-spoilers, Listas sugeridas y qBittorrent Sync). No implementes calendario, gráficas avanzadas ni importación/exportación salvo que el usuario lo pida explícitamente.

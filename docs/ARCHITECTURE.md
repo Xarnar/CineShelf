@@ -47,6 +47,10 @@ Evita depender de llamadas constantes a TMDB al filtrar biblioteca, listas o usa
 - `keywords` (jsonb — array de strings/tags clave de TMDB para mejorar recomendaciones)
 - `director` (text)
 - `vote_average` (numeric(3,1))
+- `cast_members` (jsonb — top 10 actores principales, añadido en `0002_sagas_and_cast.sql`)
+- `collection_id` (integer — ID de saga/colección en TMDB, añadido en `0002_sagas_and_cast.sql`)
+- `collection_name` (text — nombre de la saga en TMDB)
+- `release_date` (text — fecha `YYYY-MM-DD` o `''` tras backfill)
 - `updated_at` (timestamptz)
 
 *Nota:* Lectura pública para usuarios autenticados; inserción/actualización cuando cualquier usuario añade o refresca una película desde TMDB.
@@ -106,25 +110,27 @@ Para cumplir con explicaciones naturales ("Te recomiendo esta porque te gustaron
    - Construye la lista de exclusión: `tmdb_id` ya en `user_movies` con `status = 'watched'`, `status = 'abandoned'` o `rewatch_intent = 'no'`.
 2. **Capa 2 — Candidatos TMDB:**
    - Consulta `/discover/movie` o `/movie/{id}/recommendations` en TMDB usando los géneros y keywords principales, filtrando los IDs excluidos.
-3. **Capa 3 — Explicación con IA (Gemini vía Supabase Edge Function / API Route):**
-   - Envía el perfil resumido del usuario (top películas favoritas + géneros/keywords) y los 5-10 candidatos seleccionados a Gemini para que elija los mejores y redacte la explicación personalizada en español.
-   - Si no hay `GEMINI_API_KEY` o falla la red, hace fallback automático a una explicación basada en plantillas ("Porque puntuaste alto películas de Terror y Thriller...").
+3. **Capa 3 — Explicación con IA (Gemini vía API Route `/api/recommendations`):**
+   - Usa `gemini-3.5-flash-lite` (configurable vía `GEMINI_MODEL`) con **regla estricta anti-spoilers** (basar explicaciones en sinopsis oficial, tono, género y dirección, sin revelar giros de trama).
+   - Acepta tanto cookies web como `Authorization: Bearer <supabase_access_token>` para que `apps/mobile` consuma las recomendaciones de forma segura sin exponer `GEMINI_API_KEY`.
+   - Si no hay `GEMINI_API_KEY` o falla la red, hace fallback automático a `buildFallbackExplanation` ("Porque puntuaste alto películas de...").
 
 ---
 
 ## 4. Selector Aleatorio (`🎲 ¿Qué veo hoy?`)
 
-Ejecución 100% local/instantánea sobre los datos cacheados de `user_movies` + `movies`:
+Ejecución 100% local/instantánea con ruleta horizontal animada sobre los datos cacheados de `user_movies` + `movies`:
 - Filtros soportados:
   - `status` (ej. solo `'pending'`)
-  - `genres` (uno o varios, o cualquiera)
+  - `genre` (cualquiera o específico)
   - `downloadStatus` (ej. solo `'downloaded'`)
   - `maxRuntime` (minutos máximos)
   - `minRating` (para modo "rewatch de favoritas")
+  - `respectSagaOrder` (`true` por defecto — excluye secuelas mientras exista una entrega anterior de la misma `collection_id` en estado `'pending'`)
 
 ---
 
-## 5. Gestión de Descargas (MVP → Futuro qBittorrent)
+## 5. Gestión de Descargas y qBittorrent Sync
 
-- **MVP:** Cambio manual de estado en la ficha y vista rápida (`not_requested` → `to_download` → `downloading` → `downloaded`).
-- **Post-MVP:** Un servicio local o webhook podrá actualizar `user_movies.download_status` consultando la API de qBittorrent sin cambiar el esquema de la app.
+- **En Web/Móvil:** Cambio manual de estado en la ficha y vista rápida (`not_requested` → `to_download` → `downloading` → `downloaded`).
+- **Sincronización automática (`tools/qbittorrent-sync`):** Agente local en Node.js que consulta la WebUI API v2 de qBittorrent (compatible con qBittorrent v5.2+ `HTTP 204` y cookie `QBT_SID_<port>`), empareja torrents contra `title` y `original_title` (con normalización de números/artículos y año ±1) y actualiza `user_movies.download_status` en Supabase.
