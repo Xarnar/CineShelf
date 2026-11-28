@@ -60,11 +60,11 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **DoD:** Muestra recomendaciones con explicación legible y botón directo para añadir a biblioteca / por descargar.
 
 ## Fase 5: App Móvil (Expo / React Native)
-- [ ] **T-12: Scaffold de `apps/mobile` (Expo Router + Supabase Auth)**
+- [x] **T-12: Scaffold de `apps/mobile` (Expo Router + Supabase Auth)**
   - **Objetivo:** Configurar Expo Router, NativeWind o StyleSheet con tema oscuro, Supabase Auth con AsyncStorage/SecureStore y tabs principales (Dashboard, Biblioteca, Buscar, Listas, Perfil/Historial).
   - **Archivos:** `apps/mobile/*`.
   - **DoD:** App arranca en Expo Go / emulador y autentica contra el mismo proyecto Supabase.
-- [ ] **T-13: Pantallas Core Móviles**
+- [x] **T-13: Pantallas Core Móviles**
   - **Objetivo:** Dashboard, Biblioteca con filtros rápidos, Ficha con edición de estado/estrellas/descarga, Búsqueda TMDB, Listas y `🎲 ¿Qué veo hoy?` reutilizando `packages/shared`.
   - **Archivos:** `apps/mobile/src/app/*`.
   - **DoD:** Cambios hechos en móvil se reflejan al instante en Web y viceversa.
