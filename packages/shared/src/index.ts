@@ -42,6 +42,8 @@ export type {
   TmdbCastMember,
   TmdbClient,
   TmdbClientConfig,
+  TmdbCollection,
+  TmdbCollectionPart,
   TmdbCredits,
   TmdbCrewMember,
   TmdbDiscoverParams,
@@ -51,6 +53,9 @@ export type {
   TmdbMovieDetails,
   TmdbMovieSearchResult,
   TmdbPaginatedResponse,
+  TmdbPersonMovieCredit,
+  TmdbPersonMovieCredits,
+  TmdbPersonSearchResult,
 } from './tmdb';
 
 export {

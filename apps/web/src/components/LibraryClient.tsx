@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
@@ -10,6 +11,7 @@ import {
   Film,
   FilterX,
   Library,
+  RefreshCw,
   Search,
   Star,
 } from 'lucide-react';
@@ -99,6 +101,7 @@ export function LibraryClient({
   initialDownloadStatus = 'all',
   loadError,
 }: LibraryClientProps) {
+  const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | MovieStatus>(initialStatus);
   const [genreFilter, setGenreFilter] = useState<string>('all');
@@ -111,6 +114,63 @@ export function LibraryClient({
     useState<TmdbRatingFilter>('all');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(24);
+  const [isBackfilling, setIsBackfilling] = useState(false);
+  const [backfillProcessed, setBackfillProcessed] = useState(0);
+  const [backfillRemaining, setBackfillRemaining] = useState<number | null>(null);
+  const [backfillError, setBackfillError] = useState<string | null>(null);
+
+  const pendingBackfillCount = useMemo(
+    () =>
+      initialItems.filter((item) => item.movie.release_date == null).length,
+    [initialItems]
+  );
+
+  async function handleBackfill() {
+    if (isBackfilling) return;
+
+    setIsBackfilling(true);
+    setBackfillProcessed(0);
+    setBackfillRemaining(pendingBackfillCount);
+    setBackfillError(null);
+
+    let totalProcessed = 0;
+    let remaining = pendingBackfillCount;
+
+    try {
+      while (remaining > 0) {
+        const response = await fetch('/api/library/backfill', {
+          method: 'POST',
+        });
+
+        const payload = (await response.json().catch(() => ({}))) as {
+          updated?: number;
+          remaining?: number;
+          error?: string;
+        };
+
+        if (!response.ok) {
+          throw new Error(
+            payload.error ?? 'No se pudo sincronizar la información de TMDB.'
+          );
+        }
+
+        totalProcessed += payload.updated ?? 0;
+        remaining = payload.remaining ?? 0;
+        setBackfillProcessed(totalProcessed);
+        setBackfillRemaining(remaining);
+      }
+
+      router.refresh();
+    } catch (error) {
+      setBackfillError(
+        error instanceof Error
+          ? error.message
+          : 'Error al sincronizar cast y sagas.'
+      );
+    } finally {
+      setIsBackfilling(false);
+    }
+  }
 
   useEffect(() => {
     setStatusFilter(initialStatus);
@@ -197,10 +257,14 @@ export function LibraryClient({
         const title = item.movie.title.toLowerCase();
         const originalTitle = item.movie.original_title?.toLowerCase() ?? '';
         const director = item.movie.director?.toLowerCase() ?? '';
+        const matchesCast = (item.movie.cast_members ?? []).some((actor) =>
+          actor.toLowerCase().includes(normalizedQuery)
+        );
         if (
           !title.includes(normalizedQuery) &&
           !originalTitle.includes(normalizedQuery) &&
-          !director.includes(normalizedQuery)
+          !director.includes(normalizedQuery) &&
+          !matchesCast
         ) {
           return false;
         }
@@ -281,6 +345,42 @@ export function LibraryClient({
         </div>
       )}
 
+      {pendingBackfillCount > 0 && (
+        <div className="flex flex-col gap-3 rounded-xl border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-0.5">
+            <p className="font-medium text-amber-200">
+              {`Sincronizar cast y sagas (${pendingBackfillCount} ${
+                pendingBackfillCount === 1 ? 'película' : 'películas'
+              })`}
+            </p>
+            {isBackfilling && (
+              <p className="text-xs text-zinc-400">
+                {`Actualizando... ${backfillProcessed} actualizadas${
+                  backfillRemaining !== null
+                    ? `, ${backfillRemaining} pendientes`
+                    : ''
+                }`}
+              </p>
+            )}
+            {backfillError && (
+              <p className="text-xs text-red-300">{backfillError}</p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleBackfill}
+            disabled={isBackfilling}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3.5 py-1.5 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${isBackfilling ? 'animate-spin' : ''}`}
+            />
+            <span>{isBackfilling ? 'Actualizando...' : 'Actualizar ahora'}</span>
+          </button>
+        </div>
+      )}
+
       {initialItems.length > 0 && (
         <section
           aria-label="Filtros de biblioteca"
@@ -319,8 +419,8 @@ export function LibraryClient({
                   setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
-                placeholder="Buscar por título o director..."
-                aria-label="Buscar por título o director"
+                placeholder="Buscar por título, director o actor..."
+                aria-label="Buscar por título, director o actor"
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-950/80 py-2.5 pr-3 pl-9 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/40 focus:outline-none"
               />
             </div>

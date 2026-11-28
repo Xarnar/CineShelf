@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   Check,
   Compass,
   ExternalLink,
@@ -13,14 +14,17 @@ import {
   Plus,
   Search,
   Star,
+  User,
 } from 'lucide-react';
 import {
   getTmdbImageUrl,
   type TmdbMovieSearchResult,
   type TmdbPaginatedResponse,
+  type TmdbPersonMovieCredit,
+  type TmdbPersonSearchResult,
 } from '@cineshelf/shared';
 
-type SearchMode = 'search' | 'discover';
+type SearchMode = 'search' | 'discover' | 'person';
 
 const TMDB_GENRES = [
   { id: '28', name: 'Acción' },
@@ -86,6 +90,13 @@ export function SearchMoviesClient({
   const [hasSearched, setHasSearched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [personQuery, setPersonQuery] = useState('');
+  const [personResults, setPersonResults] = useState<TmdbPersonSearchResult[]>([]);
+  const [selectedPerson, setSelectedPerson] =
+    useState<TmdbPersonSearchResult | null>(null);
+  const [personMovies, setPersonMovies] = useState<TmdbPersonMovieCredit[]>([]);
+  const [hasSearchedPerson, setHasSearchedPerson] = useState(false);
 
   const [libraryIds, setLibraryIds] = useState<Set<number>>(
     () => new Set(initialLibraryTmdbIds)
@@ -230,6 +241,116 @@ export function SearchMoviesClient({
     []
   );
 
+  const executePersonSearch = useCallback(async (term: string) => {
+    const trimmed = term.trim();
+    abortControllerRef.current?.abort();
+
+    if (!trimmed) {
+      setPersonResults([]);
+      setSelectedPerson(null);
+      setPersonMovies([]);
+      setHasSearchedPerson(false);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setLoading(true);
+    setError(null);
+    setSelectedPerson(null);
+    setPersonMovies([]);
+
+    try {
+      const params = new URLSearchParams({ query: trimmed });
+      const response = await fetch(`/api/tmdb/person?${params.toString()}`, {
+        signal: controller.signal,
+      });
+
+      const data = (await response.json()) as
+        | { results?: TmdbPersonSearchResult[]; error?: string }
+        | { error?: string };
+
+      if (!response.ok) {
+        const message =
+          'error' in data && data.error
+            ? data.error
+            : 'No se pudo completar la búsqueda de personas.';
+        throw new Error(message);
+      }
+
+      const payload = data as { results?: TmdbPersonSearchResult[] };
+      setPersonResults(payload.results ?? []);
+      setHasSearchedPerson(true);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Ocurrió un error inesperado al buscar personas.'
+      );
+      setHasSearchedPerson(true);
+    } finally {
+      if (abortControllerRef.current === controller) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  const handleSelectPerson = useCallback(
+    async (person: TmdbPersonSearchResult) => {
+      abortControllerRef.current?.abort();
+
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      setSelectedPerson(person);
+      setPersonMovies([]);
+      setLoading(true);
+      setError(null);
+
+      try {
+        const params = new URLSearchParams({ personId: String(person.id) });
+        const response = await fetch(`/api/tmdb/person?${params.toString()}`, {
+          signal: controller.signal,
+        });
+
+        const data = (await response.json()) as
+          | { cast?: TmdbPersonMovieCredit[]; error?: string }
+          | { error?: string };
+
+        if (!response.ok) {
+          const message =
+            'error' in data && data.error
+              ? data.error
+              : 'No se pudo cargar la filmografía.';
+          throw new Error(message);
+        }
+
+        const payload = data as { cast?: TmdbPersonMovieCredit[] };
+        setPersonMovies(payload.cast ?? []);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Ocurrió un error inesperado al cargar la filmografía.'
+        );
+      } finally {
+        if (abortControllerRef.current === controller) {
+          setLoading(false);
+        }
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     if (mode !== 'search') {
       return;
@@ -274,6 +395,10 @@ export function SearchMoviesClient({
     setTotalPages(0);
     setTotalResults(0);
     setHasSearched(false);
+    setPersonResults([]);
+    setSelectedPerson(null);
+    setPersonMovies([]);
+    setHasSearchedPerson(false);
     setLoading(false);
     setError(null);
   }
@@ -281,6 +406,11 @@ export function SearchMoviesClient({
   function handleFormSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void executeSearch(query, 1);
+  }
+
+  function handlePersonSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void executePersonSearch(personQuery);
   }
 
   function handleDiscoverSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -379,6 +509,20 @@ export function SearchMoviesClient({
           <Compass className="h-4 w-4" />
           <span>Explorar por género y puntaje</span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'person'}
+          onClick={() => handleModeChange('person')}
+          className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+            mode === 'person'
+              ? 'bg-amber-500 text-zinc-950 shadow-sm'
+              : 'text-zinc-300 hover:bg-zinc-800/80 hover:text-zinc-100'
+          }`}
+        >
+          <User className="h-4 w-4" />
+          <span>Por actor / persona</span>
+        </button>
       </div>
 
       {mode === 'search' ? (
@@ -409,6 +553,45 @@ export function SearchMoviesClient({
                 <>
                   <Search className="h-4 w-4" />
                   <span>Buscar</span>
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      ) : mode === 'person' ? (
+        <form onSubmit={handlePersonSubmit} className="relative">
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <div className="relative flex-1">
+              <User className="pointer-events-none absolute top-1/2 left-4 h-5 w-5 -translate-y-1/2 text-zinc-400" />
+              <input
+                type="search"
+                value={personQuery}
+                onChange={(event) => {
+                  setPersonQuery(event.target.value);
+                  if (selectedPerson) {
+                    setSelectedPerson(null);
+                    setPersonMovies([]);
+                  }
+                }}
+                placeholder="Busca un actor o actriz (ej. Zendaya, Ryan Gosling, Al Pacino)..."
+                aria-label="Buscar actores o personas en TMDB"
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 py-3.5 pr-4 pl-12 text-sm text-zinc-100 placeholder-zinc-500 transition-colors focus:border-amber-500/60 focus:ring-2 focus:ring-amber-500/20 focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading || !personQuery.trim()}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 py-3.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Buscando...</span>
+                </>
+              ) : (
+                <>
+                  <Search className="h-4 w-4" />
+                  <span>Buscar persona</span>
                 </>
               )}
             </button>
@@ -530,7 +713,7 @@ export function SearchMoviesClient({
         </div>
       )}
 
-      {!hasSearched && !loading && (
+      {mode !== 'person' && !hasSearched && !loading && (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/30 px-6 py-16 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-400 ring-1 ring-amber-500/20">
             {mode === 'search' ? (
@@ -549,6 +732,255 @@ export function SearchMoviesClient({
               ? 'Escribe el título de una película para buscar sus datos y añadirla a tu biblioteca personal con un clic.'
               : 'Elige un género y un rango de puntuación en TMDB, luego pulsa «Explorar películas» para descubrir títulos.'}
           </p>
+        </div>
+      )}
+
+      {mode === 'person' && !hasSearchedPerson && !selectedPerson && !loading && (
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/30 px-6 py-16 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-400 ring-1 ring-amber-500/20">
+            <User className="h-7 w-7" />
+          </div>
+          <h2 className="mt-4 text-lg font-semibold text-zinc-100">
+            Busca por actor o actriz
+          </h2>
+          <p className="mt-1.5 max-w-md text-sm text-zinc-400">
+            Escribe el nombre de un intérprete para ver su filmografía y añadir
+            sus películas a tu biblioteca.
+          </p>
+        </div>
+      )}
+
+      {mode === 'person' &&
+        hasSearchedPerson &&
+        !selectedPerson &&
+        !loading &&
+        !error &&
+        personResults.length === 0 && (
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900/40 px-6 py-14 text-center">
+            <User className="h-10 w-10 text-zinc-600" />
+            <h2 className="mt-3 text-base font-semibold text-zinc-200">
+              Sin personas para “{personQuery.trim()}”
+            </h2>
+            <p className="mt-1 text-sm text-zinc-400">
+              Verifica la ortografía o prueba con otro nombre.
+            </p>
+          </div>
+        )}
+
+      {mode === 'person' && !selectedPerson && personResults.length > 0 && (
+        <div className="space-y-4">
+          <p className="text-xs text-zinc-400">
+            Selecciona una persona para ver su filmografía (
+            <strong className="text-zinc-200">{personResults.length}</strong>{' '}
+            resultados)
+          </p>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+            {personResults.map((person) => {
+              const profileUrl = getTmdbImageUrl(person.profile_path, 'w185');
+              return (
+                <button
+                  key={person.id}
+                  type="button"
+                  onClick={() => void handleSelectPerson(person)}
+                  className="group flex flex-col overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-900/60 text-left transition-colors hover:border-amber-500/50 hover:bg-zinc-900"
+                >
+                  <div className="relative aspect-[2/3] w-full overflow-hidden bg-zinc-950">
+                    {profileUrl ? (
+                      <Image
+                        src={profileUrl}
+                        alt={person.name}
+                        fill
+                        sizes="(max-width: 640px) 50vw, (max-width: 1024px) 25vw, 20vw"
+                        className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-zinc-600">
+                        <User className="h-10 w-10" />
+                        <span className="text-xs">Sin foto</span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="space-y-0.5 p-3">
+                    <p className="line-clamp-2 text-sm font-semibold text-zinc-100 group-hover:text-amber-400">
+                      {person.name}
+                    </p>
+                    {person.known_for_department && (
+                      <p className="text-xs text-zinc-400">
+                        {person.known_for_department}
+                      </p>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {mode === 'person' && selectedPerson && (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4">
+            <div className="flex items-center gap-3">
+              {getTmdbImageUrl(selectedPerson.profile_path, 'w185') ? (
+                <div className="relative h-12 w-12 overflow-hidden rounded-full border border-zinc-700 bg-zinc-950">
+                  <Image
+                    src={getTmdbImageUrl(selectedPerson.profile_path, 'w185')!}
+                    alt={selectedPerson.name}
+                    fill
+                    sizes="48px"
+                    className="object-cover"
+                  />
+                </div>
+              ) : (
+                <div className="flex h-12 w-12 items-center justify-center rounded-full border border-zinc-700 bg-zinc-950 text-zinc-500">
+                  <User className="h-6 w-6" />
+                </div>
+              )}
+              <div>
+                <h2 className="text-base font-semibold text-zinc-100">
+                  Filmografía de {selectedPerson.name}
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  {loading
+                    ? 'Cargando películas...'
+                    : `${personMovies.length} ${
+                        personMovies.length === 1 ? 'película' : 'películas'
+                      }`}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedPerson(null);
+                setPersonMovies([]);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Volver a personas</span>
+            </button>
+          </div>
+
+          {!loading && !error && personMovies.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900/40 px-6 py-14 text-center">
+              <Film className="h-10 w-10 text-zinc-600" />
+              <h3 className="mt-3 text-base font-semibold text-zinc-200">
+                Sin películas registradas
+              </h3>
+              <p className="mt-1 text-sm text-zinc-400">
+                No se encontraron créditos de películas para esta persona.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {personMovies.map((movie) => {
+                const posterUrl = getTmdbImageUrl(movie.poster_path, 'w500');
+                const releaseYear = getReleaseYear(movie.release_date);
+                const inLibrary = libraryIds.has(movie.id);
+                const isAdding = addingIds.has(movie.id);
+
+                return (
+                  <article
+                    key={movie.id}
+                    className="group flex flex-col overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-900/60 transition-colors hover:border-zinc-700"
+                  >
+                    <Link
+                      href={`/movies/${movie.id}`}
+                      className="relative block aspect-[2/3] w-full overflow-hidden bg-zinc-950"
+                    >
+                      {posterUrl ? (
+                        <Image
+                          src={posterUrl}
+                          alt={`Póster de ${movie.title}`}
+                          fill
+                          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                          className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-zinc-600">
+                          <Film className="h-10 w-10" />
+                          <span className="text-xs">Sin póster</span>
+                        </div>
+                      )}
+
+                      {inLibrary && (
+                        <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-zinc-950/85 px-2.5 py-1 text-xs font-medium text-emerald-300 backdrop-blur-sm">
+                          <Check className="h-3.5 w-3.5" />
+                          <span>En tu biblioteca</span>
+                        </div>
+                      )}
+
+                      {movie.vote_average > 0 && (
+                        <div className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full border border-zinc-700/80 bg-zinc-950/85 px-2.5 py-1 text-xs font-medium text-amber-300 backdrop-blur-sm">
+                          <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                          <span>{movie.vote_average.toFixed(1)}</span>
+                        </div>
+                      )}
+                    </Link>
+
+                    <div className="flex flex-1 flex-col justify-between gap-4 p-4">
+                      <div className="space-y-1.5">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <Link
+                            href={`/movies/${movie.id}`}
+                            className="line-clamp-2 text-base font-semibold leading-snug text-zinc-100 transition-colors hover:text-amber-400"
+                          >
+                            {movie.title}
+                          </Link>
+                          {releaseYear && (
+                            <span className="shrink-0 text-xs font-medium text-zinc-400">
+                              {releaseYear}
+                            </span>
+                          )}
+                        </div>
+
+                        {movie.character && (
+                          <p className="line-clamp-1 text-xs font-medium text-amber-300/90">
+                            como {movie.character}
+                          </p>
+                        )}
+
+                        <p className="line-clamp-3 text-xs leading-relaxed text-zinc-400">
+                          {movie.overview ||
+                            'Sin sinopsis disponible en español.'}
+                        </p>
+                      </div>
+
+                      {inLibrary ? (
+                        <Link
+                          href={`/movies/${movie.id}`}
+                          className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-sm font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20"
+                        >
+                          <span>Ver en biblioteca</span>
+                          <ExternalLink className="h-4 w-4" />
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleAddMovie(movie.id)}
+                          disabled={isAdding}
+                          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {isAdding ? (
+                            <>
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                              <span>Añadiendo...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="h-4 w-4" />
+                              <span>Añadir a mi biblioteca</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -571,7 +1003,7 @@ export function SearchMoviesClient({
         </div>
       )}
 
-      {hasSearched && !loading && !error && results.length === 0 && (
+      {mode !== 'person' && hasSearched && !loading && !error && results.length === 0 && (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900/40 px-6 py-14 text-center">
           <Search className="h-10 w-10 text-zinc-600" />
           <h2 className="mt-3 text-base font-semibold text-zinc-200">
@@ -587,7 +1019,7 @@ export function SearchMoviesClient({
         </div>
       )}
 
-      {results.length > 0 && (
+      {mode !== 'person' && results.length > 0 && (
         <div className="space-y-6">
           <div className="flex items-center justify-between text-xs text-zinc-400">
             <span>

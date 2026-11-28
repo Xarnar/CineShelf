@@ -110,6 +110,33 @@ describe('createTmdbClient', () => {
     assert.equal(recsUrl.searchParams.get('page'), '3');
   });
 
+  it('fetches collections, searches people, and fetches person movie credits', async () => {
+    const { fetchImpl, calls } = createMockFetch({
+      id: 10,
+      name: 'Colección Star Wars',
+      parts: [],
+    });
+    const client = createTmdbClient({ apiKey: 'v3key', fetchImpl });
+
+    await client.getCollection(10);
+    await client.searchPeople('Keanu Reeves', 2);
+    await client.getPersonMovieCredits(6384);
+
+    assert.equal(calls.length, 3);
+
+    const collectionUrl = new URL(calls[0]!.url);
+    assert.equal(collectionUrl.pathname, '/3/collection/10');
+
+    const personSearchUrl = new URL(calls[1]!.url);
+    assert.equal(personSearchUrl.pathname, '/3/search/person');
+    assert.equal(personSearchUrl.searchParams.get('query'), 'Keanu Reeves');
+    assert.equal(personSearchUrl.searchParams.get('page'), '2');
+    assert.equal(personSearchUrl.searchParams.get('include_adult'), 'false');
+
+    const personCreditsUrl = new URL(calls[2]!.url);
+    assert.equal(personCreditsUrl.pathname, '/3/person/6384/movie_credits');
+  });
+
   it('throws TmdbError when TMDB returns a non-OK response', async () => {
     const { fetchImpl } = createMockFetch(
       { status_message: 'Invalid API key: You must be granted a valid key.' },
@@ -146,8 +173,27 @@ describe('mapTmdbDetailsToMovie', () => {
       ],
       vote_average: 8.432,
       vote_count: 34000,
+      belongs_to_collection: {
+        id: 999,
+        name: 'Colección Interestelar',
+        poster_path: '/col.jpg',
+        backdrop_path: '/col-bg.jpg',
+      },
       credits: {
-        cast: [],
+        cast: [
+          { id: 12, name: 'Actor 12', character: 'C12', order: 11, profile_path: null },
+          { id: 2, name: 'Anne Hathaway', character: 'Brand', order: 1, profile_path: null },
+          { id: 1, name: 'Matthew McConaughey', character: 'Cooper', order: 0, profile_path: null },
+          { id: 3, name: 'Jessica Chastain', character: 'Murph', order: 2, profile_path: null },
+          { id: 4, name: 'Michael Caine', character: 'Professor Brand', order: 3, profile_path: null },
+          { id: 5, name: 'Matt Damon', character: 'Mann', order: 4, profile_path: null },
+          { id: 6, name: 'Mackenzie Foy', character: 'Young Murph', order: 5, profile_path: null },
+          { id: 7, name: 'Casey Affleck', character: 'Tom', order: 6, profile_path: null },
+          { id: 8, name: 'John Lithgow', character: 'Donald', order: 7, profile_path: null },
+          { id: 9, name: 'Ellen Burstyn', character: 'Old Murph', order: 8, profile_path: null },
+          { id: 10, name: 'Timothée Chalamet', character: 'Young Tom', order: 9, profile_path: null },
+          { id: 11, name: 'Topher Grace', character: 'Getty', order: 10, profile_path: null },
+        ],
         crew: [
           {
             id: 525,
@@ -179,8 +225,23 @@ describe('mapTmdbDetailsToMovie', () => {
     assert.equal(movie.title, 'Interestelar');
     assert.equal(movie.original_title, 'Interstellar');
     assert.equal(movie.release_year, 2014);
+    assert.equal(movie.release_date, '2014-11-05');
     assert.equal(movie.runtime, 169);
     assert.equal(movie.director, 'Christopher Nolan');
+    assert.deepEqual(movie.cast_members, [
+      'Matthew McConaughey',
+      'Anne Hathaway',
+      'Jessica Chastain',
+      'Michael Caine',
+      'Matt Damon',
+      'Mackenzie Foy',
+      'Casey Affleck',
+      'John Lithgow',
+      'Ellen Burstyn',
+      'Timothée Chalamet',
+    ]);
+    assert.equal(movie.collection_id, 999);
+    assert.equal(movie.collection_name, 'Colección Interestelar');
     assert.deepEqual(movie.keywords, ['space travel', 'black hole']);
     assert.deepEqual(movie.genres, [
       { id: 12, name: 'Aventura' },

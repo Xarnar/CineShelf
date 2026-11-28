@@ -6,6 +6,7 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
 ---
 
 ## Fase 0: Base del Monorepo y Base de Datos
+
 - [x] **T-01: Inicializar `packages/shared`**
   - **Objetivo:** Crear tipos TypeScript (`Movie`, `UserMovie`, `WatchHistoryEntry`, `MovieList`, `ListItem`, estados de seguimiento y descarga), constantes en español (etiquetas de estados) y utilidades de validación.
   - **Archivos:** `packages/shared/package.json`, `packages/shared/tsconfig.json`, `packages/shared/src/types/*`, `packages/shared/src/constants/*`.
@@ -16,6 +17,7 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **DoD:** SQL válido listo para aplicar en el proyecto de Supabase del usuario (`supabase db push` o SQL Editor).
 
 ## Fase 1: Cliente TMDB, Autenticación y App Web Base
+
 - [x] **T-03: Cliente TMDB en `packages/shared`**
   - **Objetivo:** Implementar funciones tipadas para buscar películas (`/search/movie`), obtener detalle completo con créditos/keywords (`/movie/{id}?append_to_response=credits,keywords`) y discover (`/discover/movie`).
   - **Archivos:** `packages/shared/src/tmdb/*`.
@@ -26,6 +28,7 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **DoD:** `npm run build` / `typecheck` verde y login funcional con Supabase.
 
 ## Fase 2: Biblioteca Personal y Seguimiento (Web)
+
 - [x] **T-05: Búsqueda TMDB y Añadir a Biblioteca**
   - **Objetivo:** Buscador en vivo de TMDB (vía API Route de Next.js para proteger la key), guardar caché en `movies` y crear entrada en `user_movies`.
   - **Archivos:** `apps/web/src/app/api/tmdb/*`, `apps/web/src/app/search/*`.
@@ -36,6 +39,7 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **DoD:** CRUD completo sincronizado con Supabase y registro automático en `watch_history` cuando cambia a vista/revisionado/abandonada.
 
 ## Fase 3: Listas, Historial, Descargas y Selector Aleatorio
+
 - [x] **T-07: Listas Personalizadas**
   - **Objetivo:** Crear/editar/eliminar listas, añadir/quitar películas y reordenarlas (drag & drop o botones subir/bajar persistiendo `position`).
   - **Archivos:** `apps/web/src/app/lists/*`.
@@ -50,6 +54,7 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **DoD:** Devuelve una película aleatoria que cumple los filtros y permite abrir su ficha o volver a sortear.
 
 ## Fase 4: Dashboard y Recomendaciones Híbridas (IA + Heurística)
+
 - [x] **T-10: Dashboard Personal**
   - **Objetivo:** Pantalla principal con contadores (pendientes, vistas, por descargar), últimas vistas, género más visto, género mejor puntuado, recomendación destacada y botón rápido `🎲 ¿Qué veo hoy?`.
   - **Archivos:** `packages/shared/src/stats/*`, `apps/web/src/app/page.tsx`.
@@ -60,6 +65,7 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **DoD:** Muestra recomendaciones con explicación legible y botón directo para añadir a biblioteca / por descargar.
 
 ## Fase 5: App Móvil (Expo / React Native)
+
 - [x] **T-12: Scaffold de `apps/mobile` (Expo Router + Supabase Auth)**
   - **Objetivo:** Configurar Expo Router, NativeWind o StyleSheet con tema oscuro, Supabase Auth con AsyncStorage/SecureStore y tabs principales (Dashboard, Biblioteca, Buscar, Listas, Perfil/Historial).
   - **Archivos:** `apps/mobile/*`.
@@ -72,6 +78,7 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
 ---
 
 ## Fase 6: Quick Wins de UX (Web + Móvil)
+
 - [x] **T-14: Ficha Completa Previa (sin añadir aún a biblioteca)**
   - **Objetivo:** Permitir abrir `/movies/[id]` (Web) y `/movie/[id]` (Móvil) para cualquier película de TMDB sin que esté en `user_movies`, mostrando su ficha completa y el botón "Añadir a mi biblioteca".
   - **Archivos:** `apps/web/src/app/api/tmdb/movie/[id]/route.ts`, `apps/web/src/app/movies/[id]/*`, `apps/mobile/src/app/movie/[id].tsx`, `apps/web/src/components/SearchMoviesClient.tsx`, `apps/mobile/src/app/(tabs)/search.tsx`.
@@ -83,25 +90,29 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **Archivos:** `apps/mobile/src/components/ConfirmModal.tsx`, `apps/mobile/assets/*`, `apps/mobile/app.json`, `apps/web/src/app/icon.png`, `apps/web/src/components/Navbar.tsx`.
 
 ## Fase 7: Sagas, Cast y Backfill Seguro (Sin perder datos)
-- [ ] **T-17: Migración Aditiva SQL (`0002_sagas_and_cast.sql`) y Backfill**
+
+- [x] **T-17: Migración Aditiva SQL (`0002_sagas_and_cast.sql`) y Backfill**
   - **Objetivo:** Añadir columnas opcionales a `movies` (`cast_members`, `collection_id`, `collection_name`, `release_date`) y crear endpoint/botón para rellenar metadatos faltantes de las películas ya guardadas sin tocar `user_movies`.
-- [ ] **T-18: Orden de Sagas en `¿Qué veo hoy?` y Sugerencia de Precuelas/Secuelas**
+- [x] **T-18: Orden de Sagas en `¿Qué veo hoy?` y Sugerencia de Precuelas/Secuelas**
   - **Objetivo:** Excluir secuelas pendientes cuando una entrega anterior de la misma saga sigue pendiente; mostrar bloque de saga al ver ficha/añadir película.
-- [ ] **T-19: Cast Principal y Búsqueda por Actores**
+- [x] **T-19: Cast Principal y Búsqueda por Actores**
   - **Objetivo:** Mostrar cast principal en ficha y permitir buscar películas por actor/persona (`/search/person`) en Web y Móvil, además de filtrar por actor en Biblioteca.
 
 ## Fase 8: IA en Móvil y Listas Inteligentes
+
 - [ ] **T-20: Recomendaciones IA Seguras en Android**
   - **Objetivo:** Aceptar `Authorization: Bearer <supabase_access_token>` en `/api/recommendations` y crear pantalla de Recomendaciones en `apps/mobile` conectada a Vercel.
 - [ ] **T-21: Listas Sugeridas y Autogeneradas**
   - **Objetivo:** Añadir sugerencias inteligentes de listas en `/lists` (por duración, puntaje, género o Gemini) creables en 1 clic.
 
 ## Fase 9: Integración Local con qBittorrent
+
 - [ ] **T-22: Agente Local `tools/qbittorrent-sync`**
   - **Objetivo:** Script en Node.js para PC que consulta la WebUI API de qBittorrent y actualiza automáticamente `download_status` (`downloading` / `downloaded`) en Supabase.
 
 ---
 
 ## Mejoras Futuras / Post-MVP (Ideas del usuario)
+
 - [ ] **UX de `🎲 ¿Qué veo hoy?`:** Mejorar la visualización del sorteo para que las películas no aparezcan simplemente una tras otra en el mismo espacio (ej. carrusel/ruleta horizontal, tarjetas deslizantes o revelación más cinematográfica).
 - [ ] **Sincronización en vivo (Supabase Realtime):** Suscripción `postgres_changes` sobre `user_movies` y `lists` para que los cambios hechos en un dispositivo se reflejen automáticamente en el otro sin recargar.

@@ -11,6 +11,7 @@ import {
   type Movie,
   type MovieStatus,
   type RewatchIntent,
+  type TmdbCollection,
   type UserMovieWithDetails,
 } from '@cineshelf/shared';
 import { Ionicons } from '@expo/vector-icons';
@@ -59,6 +60,8 @@ export default function MovieDetailScreen() {
   const [isModalLoading, setIsModalLoading] = useState(false);
   const [modal, setModal] = useState<ModalState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [collection, setCollection] = useState<TmdbCollection | null>(null);
+  const [isLoadingCollection, setIsLoadingCollection] = useState(false);
 
   // Editable state
   const [status, setStatus] = useState<MovieStatus>('pending');
@@ -204,6 +207,49 @@ export default function MovieDetailScreen() {
   useEffect(() => {
     void loadMovie();
   }, [loadMovie]);
+
+  const activeCollectionId = (entry?.movie ?? previewMovie)?.collection_id ?? null;
+
+  useEffect(() => {
+    const tmdbApiKey = process.env.EXPO_PUBLIC_TMDB_API_KEY?.trim() ?? '';
+    if (!activeCollectionId || !tmdbApiKey) {
+      setCollection(null);
+      setIsLoadingCollection(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingCollection(true);
+
+    const tmdbClient = createTmdbClient({
+      apiKey: tmdbApiKey,
+      language: 'es-MX',
+    });
+
+    tmdbClient
+      .getCollection(activeCollectionId)
+      .then((data) => {
+        if (cancelled) return;
+        const sortedParts = [...(data.parts ?? [])].sort((a, b) =>
+          (a.release_date || '9999').localeCompare(b.release_date || '9999')
+        );
+        setCollection({ ...data, parts: sortedParts });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCollection(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoadingCollection(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCollectionId]);
 
   const handleSave = useCallback(async () => {
     if (!user || !entry) return;
@@ -489,6 +535,88 @@ export default function MovieDetailScreen() {
               </View>
             ))}
           </View>
+        </View>
+      ) : null}
+
+      {movie.cast_members && movie.cast_members.length > 0 ? (
+        <View style={styles.sectionCard}>
+          <Text style={styles.sectionLabel}>Reparto principal</Text>
+          <View style={styles.castWrap}>
+            {movie.cast_members.map((actor) => (
+              <View key={actor} style={styles.castChip}>
+                <Text style={styles.castChipText}>{actor}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {movie.collection_id &&
+      (isLoadingCollection || (collection && collection.parts.length > 0)) ? (
+        <View style={styles.sectionCard}>
+          <View style={styles.sagaHeaderRow}>
+            <Text style={styles.sectionLabel}>
+              Parte de la saga:{' '}
+              {collection?.name ?? movie.collection_name ?? 'Colección'}
+            </Text>
+            {isLoadingCollection ? (
+              <ActivityIndicator size="small" color={colors.primaryLight} />
+            ) : null}
+          </View>
+          {collection && collection.parts.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.sagaList}
+            >
+              {collection.parts.map((part) => {
+                const partPosterUrl = getTmdbImageUrl(part.poster_path, 'w185');
+                const partYear =
+                  part.release_date && part.release_date.length >= 4
+                    ? part.release_date.slice(0, 4)
+                    : null;
+                const isCurrent = part.id === movie.tmdb_id;
+
+                return (
+                  <Pressable
+                    key={part.id}
+                    onPress={() => router.push(`/movie/${part.id}`)}
+                    style={({ pressed }) => [
+                      styles.sagaCard,
+                      isCurrent && styles.sagaCardCurrent,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    {partPosterUrl ? (
+                      <Image
+                        source={{ uri: partPosterUrl }}
+                        style={styles.sagaPoster}
+                      />
+                    ) : (
+                      <View style={[styles.sagaPoster, styles.posterFallback]}>
+                        <Ionicons
+                          name="film-outline"
+                          size={20}
+                          color={colors.textMuted}
+                        />
+                      </View>
+                    )}
+                    {isCurrent ? (
+                      <View style={styles.currentBadge}>
+                        <Text style={styles.currentBadgeText}>Actual</Text>
+                      </View>
+                    ) : null}
+                    <Text style={styles.sagaTitle} numberOfLines={2}>
+                      {part.title}
+                    </Text>
+                    {partYear ? (
+                      <Text style={styles.sagaYear}>{partYear}</Text>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          ) : null}
         </View>
       ) : null}
 
@@ -825,6 +953,76 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   keywordChipText: {
+    fontSize: 11,
+    color: colors.textMuted,
+  },
+  castWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
+  castChip: {
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.full,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 5,
+  },
+  castChipText: {
+    fontSize: 12,
+    color: colors.text,
+    fontWeight: '600',
+  },
+  sagaHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  sagaList: {
+    gap: spacing.sm,
+    paddingTop: spacing.xs,
+  },
+  sagaCard: {
+    width: 104,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    padding: spacing.xs,
+    gap: 4,
+  },
+  sagaCardCurrent: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySoft,
+  },
+  sagaPoster: {
+    width: '100%',
+    height: 136,
+    borderRadius: radii.sm,
+    backgroundColor: colors.surfaceElevated,
+  },
+  currentBadge: {
+    position: 'absolute',
+    top: spacing.sm,
+    left: spacing.sm,
+    backgroundColor: colors.primary,
+    borderRadius: radii.full,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  currentBadgeText: {
+    color: colors.primaryText,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  sagaTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  sagaYear: {
     fontSize: 11,
     color: colors.textMuted,
   },

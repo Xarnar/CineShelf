@@ -20,6 +20,7 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from 'react-native';
@@ -60,6 +61,7 @@ export default function PickerScreen() {
   const [genre, setGenre] = useState<string>('all');
   const [downloadStatus, setDownloadStatus] = useState<DownloadStatus | 'all'>('all');
   const [maxRuntime, setMaxRuntime] = useState<number | null>(null);
+  const [respectSagaOrder, setRespectSagaOrder] = useState(true);
   const [picked, setPicked] = useState<UserMovieWithDetails | null>(null);
 
   const loadLibrary = useCallback(
@@ -99,8 +101,9 @@ export default function PickerScreen() {
       genre,
       downloadStatus,
       maxRuntime,
+      respectSagaOrder,
     }),
-    [status, genre, downloadStatus, maxRuntime]
+    [status, genre, downloadStatus, maxRuntime, respectSagaOrder]
   );
 
   const matchingMovies = useMemo(
@@ -236,6 +239,19 @@ export default function PickerScreen() {
         </ScrollView>
       </View>
 
+      <View style={styles.switchRow}>
+        <Text style={styles.switchLabel}>Respetar orden de sagas</Text>
+        <Switch
+          value={respectSagaOrder}
+          onValueChange={(value) => {
+            setRespectSagaOrder(value);
+            setPicked(null);
+          }}
+          trackColor={{ false: colors.border, true: colors.primary }}
+          thumbColor={colors.text}
+        />
+      </View>
+
       <Pressable
         onPress={handlePick}
         disabled={matchingMovies.length === 0}
@@ -351,6 +367,22 @@ const styles = StyleSheet.create({
   },
   chipTextActive: {
     color: colors.primaryLight,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  switchLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.text,
   },
   pickButton: {
     flexDirection: 'row',

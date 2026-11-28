@@ -9,6 +9,8 @@ Esta carpeta contiene las migraciones SQL de PostgreSQL para el proyecto **CineS
   - **Índices:** optimizados para consultas por usuario, estado, descargas, historial cronológico y orden de listas.
   - **Triggers:** actualización automática de `updated_at` en `movies`, `user_movies` y `lists`.
   - **RLS:** habilitado en todas las tablas; los datos personales están aislados por `auth.uid() = user_id` y `movies` actúa como caché compartida para usuarios autenticados.
+- `migrations/0002_sagas_and_cast.sql`:
+  - **Migración aditiva y segura sobre datos existentes:** añade `cast_members`, `collection_id`, `collection_name` y `release_date` a `public.movies`, junto con el índice parcial `idx_movies_collection_id`, sin modificar `user_movies`, `watch_history`, `lists` ni `list_items`.
 
 ---
 

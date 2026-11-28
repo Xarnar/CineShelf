@@ -3,6 +3,8 @@ import {
   getTmdbImageUrl,
   mapTmdbDetailsToMovie,
   type TmdbMovieSearchResult,
+  type TmdbPersonMovieCredit,
+  type TmdbPersonSearchResult,
 } from '@cineshelf/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -32,8 +34,13 @@ export default function SearchScreen() {
     [tmdbApiKey]
   );
 
+  const [searchMode, setSearchMode] = useState<'movie' | 'person'>('movie');
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<TmdbMovieSearchResult[]>([]);
+  const [personResults, setPersonResults] = useState<TmdbPersonSearchResult[]>([]);
+  const [selectedPerson, setSelectedPerson] =
+    useState<TmdbPersonSearchResult | null>(null);
+  const [personMovies, setPersonMovies] = useState<TmdbPersonMovieCredit[]>([]);
   const [libraryIds, setLibraryIds] = useState<Set<number>>(new Set());
   const [isSearching, setIsSearching] = useState(false);
   const [addingId, setAddingId] = useState<number | null>(null);
@@ -58,11 +65,28 @@ export default function SearchScreen() {
     }, [loadLibraryIds])
   );
 
+  const handleModeChange = useCallback(
+    (nextMode: 'movie' | 'person') => {
+      if (nextMode === searchMode) return;
+      setSearchMode(nextMode);
+      setResults([]);
+      setPersonResults([]);
+      setSelectedPerson(null);
+      setPersonMovies([]);
+      setHasSearched(false);
+      setError(null);
+    },
+    [searchMode]
+  );
+
   const handleSearch = useCallback(async () => {
     if (!tmdbClient) return;
     const trimmed = query.trim();
     if (!trimmed) {
       setResults([]);
+      setPersonResults([]);
+      setSelectedPerson(null);
+      setPersonMovies([]);
       setHasSearched(false);
       return;
     }
@@ -72,21 +96,70 @@ export default function SearchScreen() {
     setHasSearched(true);
 
     try {
-      const response = await tmdbClient.searchMovies(trimmed, 1);
-      setResults(response.results);
+      if (searchMode === 'person') {
+        setSelectedPerson(null);
+        setPersonMovies([]);
+        const response = await tmdbClient.searchPeople(trimmed, 1);
+        setPersonResults(response.results);
+      } else {
+        const response = await tmdbClient.searchMovies(trimmed, 1);
+        setResults(response.results);
+      }
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Error al buscar películas en TMDB.'
+          : 'Error al buscar en TMDB.'
       );
     } finally {
       setIsSearching(false);
     }
-  }, [tmdbClient, query]);
+  }, [tmdbClient, query, searchMode]);
+
+  const handleSelectPerson = useCallback(
+    async (person: TmdbPersonSearchResult) => {
+      if (!tmdbClient) return;
+      setSelectedPerson(person);
+      setPersonMovies([]);
+      setIsSearching(true);
+      setError(null);
+
+      try {
+        const credits = await tmdbClient.getPersonMovieCredits(person.id);
+        const seenIds = new Set<number>();
+        const uniqueCast: TmdbPersonMovieCredit[] = [];
+
+        for (const item of credits.cast ?? []) {
+          if (!seenIds.has(item.id)) {
+            seenIds.add(item.id);
+            uniqueCast.push(item);
+          }
+        }
+
+        uniqueCast.sort((a, b) => {
+          const dateCompare = (b.release_date || '').localeCompare(
+            a.release_date || ''
+          );
+          if (dateCompare !== 0) return dateCompare;
+          return (b.vote_average ?? 0) - (a.vote_average ?? 0);
+        });
+
+        setPersonMovies(uniqueCast);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'No se pudo cargar la filmografía del actor.'
+        );
+      } finally {
+        setIsSearching(false);
+      }
+    },
+    [tmdbClient]
+  );
 
   const handleAddMovie = useCallback(
-    async (item: TmdbMovieSearchResult) => {
+    async (item: { id: number }) => {
       if (!tmdbClient || !user) return;
       setAddingId(item.id);
 
@@ -149,15 +222,70 @@ export default function SearchScreen() {
 
   return (
     <View style={sharedStyles.screen}>
+      <View style={styles.modeToggleRow}>
+        <Pressable
+          onPress={() => handleModeChange('movie')}
+          style={[
+            styles.modeTab,
+            searchMode === 'movie' && styles.modeTabActive,
+          ]}
+        >
+          <Ionicons
+            name="film-outline"
+            size={15}
+            color={searchMode === 'movie' ? colors.primaryText : colors.textSecondary}
+          />
+          <Text
+            style={[
+              styles.modeTabText,
+              searchMode === 'movie' && styles.modeTabTextActive,
+            ]}
+          >
+            Por título
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() => handleModeChange('person')}
+          style={[
+            styles.modeTab,
+            searchMode === 'person' && styles.modeTabActive,
+          ]}
+        >
+          <Ionicons
+            name="person-outline"
+            size={15}
+            color={searchMode === 'person' ? colors.primaryText : colors.textSecondary}
+          />
+          <Text
+            style={[
+              styles.modeTabText,
+              searchMode === 'person' && styles.modeTabTextActive,
+            ]}
+          >
+            Por actor
+          </Text>
+        </Pressable>
+      </View>
+
       <View style={styles.searchBarRow}>
         <View style={styles.searchBox}>
           <Ionicons name="search-outline" size={18} color={colors.textMuted} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Buscar película en TMDB..."
+            placeholder={
+              searchMode === 'person'
+                ? 'Buscar actor o actriz en TMDB...'
+                : 'Buscar película en TMDB...'
+            }
             placeholderTextColor={colors.textMuted}
             value={query}
-            onChangeText={setQuery}
+            onChangeText={(text) => {
+              setQuery(text);
+              if (searchMode === 'person' && selectedPerson) {
+                setSelectedPerson(null);
+                setPersonMovies([]);
+              }
+            }}
             onSubmitEditing={() => void handleSearch()}
             returnKeyType="search"
           />
@@ -166,6 +294,9 @@ export default function SearchScreen() {
               onPress={() => {
                 setQuery('');
                 setResults([]);
+                setPersonResults([]);
+                setSelectedPerson(null);
+                setPersonMovies([]);
                 setHasSearched(false);
               }}
             >
@@ -189,111 +320,215 @@ export default function SearchScreen() {
         </Pressable>
       </View>
 
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
-      <FlatList
-        data={results}
-        keyExtractor={(item) => String(item.id)}
-        contentContainerStyle={styles.listContent}
-        ListEmptyComponent={
-          <View style={styles.emptyWrap}>
-            <Ionicons name="search-outline" size={34} color={colors.textMuted} />
-            <Text style={styles.emptyText}>
-              {hasSearched
-                ? 'No se encontraron películas para esa búsqueda.'
-                : 'Escribe un título y pulsa Buscar para explorar TMDB.'}
+      {searchMode === 'person' && selectedPerson ? (
+        <View style={styles.selectedPersonBar}>
+          <View style={styles.selectedPersonInfo}>
+            <Text style={styles.selectedPersonTitle} numberOfLines={1}>
+              {selectedPerson.name}
+            </Text>
+            <Text style={styles.selectedPersonCount}>
+              {isSearching
+                ? 'Cargando filmografía...'
+                : `${personMovies.length} ${
+                    personMovies.length === 1 ? 'película' : 'películas'
+                  }`}
             </Text>
           </View>
-        }
-        renderItem={({ item }) => {
-          const posterUrl = getTmdbImageUrl(item.poster_path, 'w185');
-          const year = item.release_date ? item.release_date.slice(0, 4) : '—';
-          const inLibrary = libraryIds.has(item.id);
-          const isAdding = addingId === item.id;
+          <Pressable
+            onPress={() => {
+              setSelectedPerson(null);
+              setPersonMovies([]);
+            }}
+            style={styles.backToPersonsButton}
+          >
+            <Ionicons name="arrow-back" size={14} color={colors.text} />
+            <Text style={styles.backToPersonsText}>Actores</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
-          return (
-            <View style={styles.resultCard}>
+      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+      {searchMode === 'person' && !selectedPerson ? (
+        <FlatList
+          data={personResults}
+          keyExtractor={(item) => String(item.id)}
+          contentContainerStyle={styles.listContent}
+          ListEmptyComponent={
+            <View style={styles.emptyWrap}>
+              <Ionicons name="person-outline" size={34} color={colors.textMuted} />
+              <Text style={styles.emptyText}>
+                {hasSearched
+                  ? 'No se encontraron actores para esa búsqueda.'
+                  : 'Escribe el nombre de un actor o actriz y pulsa Buscar.'}
+              </Text>
+            </View>
+          }
+          renderItem={({ item }) => {
+            const profileUrl = getTmdbImageUrl(item.profile_path, 'w185');
+            return (
               <Pressable
-                onPress={() => router.push(`/movie/${item.id}`)}
-                style={({ pressed }) => pressed && styles.pressed}
+                onPress={() => void handleSelectPerson(item)}
+                style={({ pressed }) => [
+                  styles.personCard,
+                  pressed && styles.pressed,
+                ]}
               >
-                {posterUrl ? (
-                  <Image source={{ uri: posterUrl }} style={styles.poster} />
+                {profileUrl ? (
+                  <Image source={{ uri: profileUrl }} style={styles.personAvatar} />
                 ) : (
-                  <View style={[styles.poster, styles.posterFallback]}>
-                    <Ionicons name="film-outline" size={22} color={colors.textMuted} />
+                  <View style={[styles.personAvatar, styles.posterFallback]}>
+                    <Ionicons
+                      name="person-outline"
+                      size={24}
+                      color={colors.textMuted}
+                    />
                   </View>
                 )}
+                <View style={styles.personBody}>
+                  <Text style={styles.resultTitle} numberOfLines={2}>
+                    {item.name}
+                  </Text>
+                  {item.known_for_department ? (
+                    <Text style={styles.resultMeta}>
+                      {item.known_for_department}
+                    </Text>
+                  ) : null}
+                </View>
+                <Ionicons
+                  name="chevron-forward"
+                  size={18}
+                  color={colors.textMuted}
+                />
               </Pressable>
+            );
+          }}
+        />
+      ) : (
+        <FlatList
+          data={
+            searchMode === 'person'
+              ? (personMovies as Array<TmdbMovieSearchResult | TmdbPersonMovieCredit>)
+              : results
+          }
+          keyExtractor={(item) => String(item.id)}
+          contentContainerStyle={styles.listContent}
+          ListEmptyComponent={
+            <View style={styles.emptyWrap}>
+              <Ionicons name="search-outline" size={34} color={colors.textMuted} />
+              <Text style={styles.emptyText}>
+                {searchMode === 'person'
+                  ? isSearching
+                    ? 'Cargando filmografía...'
+                    : 'No se encontraron películas para este actor.'
+                  : hasSearched
+                  ? 'No se encontraron películas para esa búsqueda.'
+                  : 'Escribe un título y pulsa Buscar para explorar TMDB.'}
+              </Text>
+            </View>
+          }
+          renderItem={({ item }) => {
+            const posterUrl = getTmdbImageUrl(item.poster_path, 'w185');
+            const year = item.release_date ? item.release_date.slice(0, 4) : '—';
+            const inLibrary = libraryIds.has(item.id);
+            const isAdding = addingId === item.id;
+            const character =
+              'character' in item && item.character ? item.character : null;
 
-              <View style={styles.resultBody}>
+            return (
+              <View style={styles.resultCard}>
                 <Pressable
                   onPress={() => router.push(`/movie/${item.id}`)}
                   style={({ pressed }) => pressed && styles.pressed}
                 >
-                  <Text style={styles.resultTitle} numberOfLines={2}>
-                    {item.title}
-                  </Text>
-                </Pressable>
-                <Text style={styles.resultMeta}>
-                  {year}
-                  {typeof item.vote_average === 'number' && item.vote_average > 0
-                    ? ` · TMDB ${item.vote_average.toFixed(1)}`
-                    : ''}
-                </Text>
-                {item.overview ? (
-                  <Text style={styles.resultOverview} numberOfLines={2}>
-                    {item.overview}
-                  </Text>
-                ) : null}
-
-                <View style={styles.actionRow}>
-                  {inLibrary ? (
-                    <Pressable
-                      onPress={() => router.push(`/movie/${item.id}`)}
-                      style={({ pressed }) => [
-                        styles.inLibraryButton,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <Ionicons
-                        name="checkmark-circle"
-                        size={16}
-                        color={colors.successText}
-                      />
-                      <Text style={styles.inLibraryText}>En biblioteca · Ver</Text>
-                    </Pressable>
+                  {posterUrl ? (
+                    <Image source={{ uri: posterUrl }} style={styles.poster} />
                   ) : (
-                    <Pressable
-                      onPress={() => void handleAddMovie(item)}
-                      disabled={isAdding}
-                      style={({ pressed }) => [
-                        styles.addButton,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      {isAdding ? (
-                        <ActivityIndicator size="small" color={colors.primaryText} />
-                      ) : (
-                        <>
-                          <Ionicons
-                            name="add-circle-outline"
-                            size={16}
+                    <View style={[styles.poster, styles.posterFallback]}>
+                      <Ionicons
+                        name="film-outline"
+                        size={22}
+                        color={colors.textMuted}
+                      />
+                    </View>
+                  )}
+                </Pressable>
+
+                <View style={styles.resultBody}>
+                  <Pressable
+                    onPress={() => router.push(`/movie/${item.id}`)}
+                    style={({ pressed }) => pressed && styles.pressed}
+                  >
+                    <Text style={styles.resultTitle} numberOfLines={2}>
+                      {item.title}
+                    </Text>
+                  </Pressable>
+                  <Text style={styles.resultMeta}>
+                    {year}
+                    {typeof item.vote_average === 'number' && item.vote_average > 0
+                      ? ` · TMDB ${item.vote_average.toFixed(1)}`
+                      : ''}
+                  </Text>
+                  {character ? (
+                    <Text style={styles.characterText} numberOfLines={1}>
+                      como {character}
+                    </Text>
+                  ) : null}
+                  {item.overview ? (
+                    <Text style={styles.resultOverview} numberOfLines={2}>
+                      {item.overview}
+                    </Text>
+                  ) : null}
+
+                  <View style={styles.actionRow}>
+                    {inLibrary ? (
+                      <Pressable
+                        onPress={() => router.push(`/movie/${item.id}`)}
+                        style={({ pressed }) => [
+                          styles.inLibraryButton,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={16}
+                          color={colors.successText}
+                        />
+                        <Text style={styles.inLibraryText}>En biblioteca · Ver</Text>
+                      </Pressable>
+                    ) : (
+                      <Pressable
+                        onPress={() => void handleAddMovie(item)}
+                        disabled={isAdding}
+                        style={({ pressed }) => [
+                          styles.addButton,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        {isAdding ? (
+                          <ActivityIndicator
+                            size="small"
                             color={colors.primaryText}
                           />
-                          <Text style={styles.addButtonText}>
-                            Añadir a biblioteca
-                          </Text>
-                        </>
-                      )}
-                    </Pressable>
-                  )}
+                        ) : (
+                          <>
+                            <Ionicons
+                              name="add-circle-outline"
+                              size={16}
+                              color={colors.primaryText}
+                            />
+                            <Text style={styles.addButtonText}>+ Añadir</Text>
+                          </>
+                        )}
+                      </Pressable>
+                    )}
+                  </View>
                 </View>
               </View>
-            </View>
-          );
-        }}
-      />
+            );
+          }}
+        />
+      )}
     </View>
   );
 }
@@ -326,6 +561,100 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
+  },
+  modeToggleRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+  },
+  modeTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 9,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  modeTabActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  modeTabText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  modeTabTextActive: {
+    color: colors.primaryText,
+  },
+  selectedPersonBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  selectedPersonInfo: {
+    flex: 1,
+  },
+  selectedPersonTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  selectedPersonCount: {
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  backToPersonsButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    borderRadius: radii.full,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+  },
+  backToPersonsText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  personCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.surface,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+  },
+  personAvatar: {
+    width: 56,
+    height: 76,
+    borderRadius: radii.sm,
+    backgroundColor: colors.surfaceElevated,
+  },
+  personBody: {
+    flex: 1,
+    gap: 3,
+  },
+  characterText: {
+    fontSize: 12,
+    color: colors.primaryLight,
+    fontWeight: '600',
   },
   searchBox: {
     flex: 1,

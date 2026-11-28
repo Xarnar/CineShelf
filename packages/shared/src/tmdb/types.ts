@@ -82,8 +82,59 @@ export interface TmdbMovieDetails {
   tagline?: string | null;
   status?: string;
   original_language?: string;
+  belongs_to_collection?: {
+    id: number;
+    name: string;
+    poster_path: string | null;
+    backdrop_path: string | null;
+  } | null;
   credits?: TmdbCredits;
   keywords?: TmdbKeywordsResponse;
+}
+
+/** Movie item inside a TMDB collection/saga returned by `/collection/{id}`. */
+export interface TmdbCollectionPart {
+  id: number;
+  title: string;
+  poster_path: string | null;
+  release_date: string;
+  vote_average: number;
+}
+
+/** Collection/saga details returned by `/collection/{id}`. */
+export interface TmdbCollection {
+  id: number;
+  name: string;
+  overview: string;
+  poster_path: string | null;
+  backdrop_path: string | null;
+  parts: TmdbCollectionPart[];
+}
+
+/** Person item returned by `/search/person`. */
+export interface TmdbPersonSearchResult {
+  id: number;
+  name: string;
+  known_for_department: string;
+  profile_path: string | null;
+  known_for?: TmdbMovieSearchResult[];
+}
+
+/** Movie credit entry returned by `/person/{id}/movie_credits`. */
+export interface TmdbPersonMovieCredit {
+  id: number;
+  title: string;
+  poster_path: string | null;
+  release_date: string;
+  vote_average: number;
+  character?: string;
+  overview?: string;
+}
+
+/** Movie credits payload returned by `/person/{id}/movie_credits`. */
+export interface TmdbPersonMovieCredits {
+  id: number;
+  cast: TmdbPersonMovieCredit[];
 }
 
 /** Supported query parameters for `/discover/movie`. */
@@ -129,4 +180,10 @@ export interface TmdbClient {
     tmdbId: number,
     page?: number
   ) => Promise<TmdbPaginatedResponse<TmdbMovieSearchResult>>;
+  getCollection: (collectionId: number) => Promise<TmdbCollection>;
+  searchPeople: (
+    query: string,
+    page?: number
+  ) => Promise<TmdbPaginatedResponse<TmdbPersonSearchResult>>;
+  getPersonMovieCredits: (personId: number) => Promise<TmdbPersonMovieCredits>;
 }

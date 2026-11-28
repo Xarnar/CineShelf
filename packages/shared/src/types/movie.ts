@@ -35,6 +35,10 @@ export interface Movie {
   director: string | null;
   vote_average: number | null;
   updated_at: string;
+  cast_members?: string[] | null;
+  collection_id?: number | null;
+  collection_name?: string | null;
+  release_date?: string | null;
 }
 
 /** Personal library and tracking record stored in `user_movies`. */

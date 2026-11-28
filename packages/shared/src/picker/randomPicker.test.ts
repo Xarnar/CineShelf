@@ -13,6 +13,9 @@ function createMockItem(
     title?: string;
     runtime?: number | null;
     genres?: Array<{ id: number; name: string }>;
+    collection_id?: number | null;
+    release_date?: string | null;
+    release_year?: number | null;
   }
 ): UserMovieWithDetails {
   const {
@@ -20,6 +23,9 @@ function createMockItem(
     title = `Movie ${tmdb_id}`,
     runtime = 110,
     genres = [{ id: 18, name: 'Drama' }],
+    collection_id = null,
+    release_date = null,
+    release_year = 2020,
     ...userMovieOverrides
   } = overrides;
 
@@ -44,11 +50,13 @@ function createMockItem(
       overview: 'Sinopsis de prueba',
       poster_path: '/poster.jpg',
       backdrop_path: null,
-      release_year: 2020,
+      release_year,
+      release_date,
       runtime,
       genres,
       keywords: [],
       director: 'Director Test',
+      collection_id,
       vote_average: 7.5,
       updated_at: '2026-01-01T00:00:00Z',
     },
@@ -165,6 +173,145 @@ describe('filterMoviesForPicker', () => {
     assert.deepEqual(
       result.map((item) => item.tmdb_id),
       [1]
+    );
+  });
+
+  it('respects saga order by default and excludes sequels when first part is pending', () => {
+    const sagaItems: UserMovieWithDetails[] = [
+      createMockItem({
+        tmdb_id: 102,
+        title: 'Saga Parte 2',
+        status: 'pending',
+        collection_id: 500,
+        release_date: '2003-05-15',
+        release_year: 2003,
+      }),
+      createMockItem({
+        tmdb_id: 101,
+        title: 'Saga Parte 1',
+        status: 'pending',
+        collection_id: 500,
+        release_date: '2001-05-15',
+        release_year: 2001,
+      }),
+      createMockItem({
+        tmdb_id: 103,
+        title: 'Saga Parte 3',
+        status: 'pending',
+        collection_id: 500,
+        release_date: null,
+        release_year: 2005,
+      }),
+      createMockItem({
+        tmdb_id: 200,
+        title: 'Película Independiente',
+        status: 'pending',
+        collection_id: null,
+      }),
+    ];
+
+    const defaultResult = filterMoviesForPicker(sagaItems, { status: 'pending' });
+    assert.deepEqual(
+      defaultResult.map((item) => item.tmdb_id),
+      [101, 200]
+    );
+
+    const explicitTrueResult = filterMoviesForPicker(sagaItems, {
+      status: 'pending',
+      respectSagaOrder: true,
+    });
+    assert.deepEqual(
+      explicitTrueResult.map((item) => item.tmdb_id),
+      [101, 200]
+    );
+  });
+
+  it('allows sequel when earlier saga part is watched or abandoned', () => {
+    const watchedFirstItems: UserMovieWithDetails[] = [
+      createMockItem({
+        tmdb_id: 101,
+        title: 'Saga Parte 1',
+        status: 'watched',
+        collection_id: 500,
+        release_date: '2001-05-15',
+      }),
+      createMockItem({
+        tmdb_id: 102,
+        title: 'Saga Parte 2',
+        status: 'pending',
+        collection_id: 500,
+        release_date: '2003-05-15',
+      }),
+      createMockItem({
+        tmdb_id: 103,
+        title: 'Saga Parte 3',
+        status: 'pending',
+        collection_id: 500,
+        release_date: '2005-05-15',
+      }),
+    ];
+
+    const afterWatched = filterMoviesForPicker(watchedFirstItems, {
+      status: 'pending',
+      respectSagaOrder: true,
+    });
+    assert.deepEqual(
+      afterWatched.map((item) => item.tmdb_id),
+      [102]
+    );
+
+    const abandonedFirstItems: UserMovieWithDetails[] = [
+      createMockItem({
+        tmdb_id: 101,
+        title: 'Saga Parte 1',
+        status: 'abandoned',
+        collection_id: 500,
+        release_date: '2001-05-15',
+      }),
+      createMockItem({
+        tmdb_id: 102,
+        title: 'Saga Parte 2',
+        status: 'pending',
+        collection_id: 500,
+        release_date: '2003-05-15',
+      }),
+    ];
+
+    const afterAbandoned = filterMoviesForPicker(abandonedFirstItems, {
+      status: 'pending',
+      respectSagaOrder: true,
+    });
+    assert.deepEqual(
+      afterAbandoned.map((item) => item.tmdb_id),
+      [102]
+    );
+  });
+
+  it('includes all saga parts when respectSagaOrder is false', () => {
+    const sagaItems: UserMovieWithDetails[] = [
+      createMockItem({
+        tmdb_id: 101,
+        title: 'Saga Parte 1',
+        status: 'pending',
+        collection_id: 500,
+        release_date: '2001-05-15',
+      }),
+      createMockItem({
+        tmdb_id: 102,
+        title: 'Saga Parte 2',
+        status: 'pending',
+        collection_id: 500,
+        release_date: '2003-05-15',
+      }),
+    ];
+
+    const result = filterMoviesForPicker(sagaItems, {
+      status: 'pending',
+      respectSagaOrder: false,
+    });
+    assert.deepEqual(
+      result.map((item) => item.tmdb_id),
+      [101, 102]
     );
   });
 });

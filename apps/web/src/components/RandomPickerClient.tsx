@@ -38,6 +38,7 @@ const DEFAULT_FILTERS: Required<RandomPickerFilters> = {
   downloadStatus: 'all',
   maxRuntime: null,
   minRating: null,
+  respectSagaOrder: true,
 };
 
 const STATUS_OPTIONS: Array<{ value: 'all' | MovieStatus; label: string }> = [
@@ -115,7 +116,8 @@ export function RandomPickerClient({
     filters.genre !== DEFAULT_FILTERS.genre ||
     filters.downloadStatus !== DEFAULT_FILTERS.downloadStatus ||
     filters.maxRuntime !== DEFAULT_FILTERS.maxRuntime ||
-    filters.minRating !== DEFAULT_FILTERS.minRating;
+    filters.minRating !== DEFAULT_FILTERS.minRating ||
+    filters.respectSagaOrder !== DEFAULT_FILTERS.respectSagaOrder;
 
   function clearSpinTimers() {
     if (spinIntervalRef.current) {
@@ -399,6 +401,39 @@ export function RandomPickerClient({
                   ))}
                 </select>
               </div>
+            </div>
+
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-zinc-950/60 px-3.5 py-2.5">
+              <label
+                htmlFor="picker-respect-saga-order"
+                className="cursor-pointer text-sm font-medium text-zinc-200"
+              >
+                Respetar orden de sagas
+              </label>
+              <button
+                id="picker-respect-saga-order"
+                type="button"
+                role="switch"
+                aria-checked={filters.respectSagaOrder}
+                onClick={() => {
+                  setFilters((prev) => ({
+                    ...prev,
+                    respectSagaOrder: !prev.respectSagaOrder,
+                  }));
+                  setPickedMovie(null);
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus:outline-none focus:ring-2 focus:ring-amber-500/40 ${
+                  filters.respectSagaOrder
+                    ? 'border-amber-500/60 bg-amber-500'
+                    : 'border-zinc-700 bg-zinc-800'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-zinc-950 transition-transform ${
+                    filters.respectSagaOrder ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
             </div>
 
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800/80 pt-4">

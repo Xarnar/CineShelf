@@ -11,6 +11,63 @@ export interface RandomPickerFilters {
   downloadStatus?: DownloadStatus | 'all';
   maxRuntime?: number | null;
   minRating?: number | null;
+  respectSagaOrder?: boolean;
+}
+
+function getReleaseSortKey(item: UserMovieWithDetails): string {
+  const releaseDate = item.movie.release_date?.trim();
+  if (releaseDate) {
+    return releaseDate;
+  }
+  const year = item.movie.release_year ?? 9999;
+  return String(year).padStart(4, '0');
+}
+
+function getExcludedSagaTmdbIds(items: UserMovieWithDetails[]): Set<number> {
+  const byCollection = new Map<number, UserMovieWithDetails[]>();
+
+  for (const item of items) {
+    const collectionId = item.movie.collection_id;
+    if (collectionId == null) {
+      continue;
+    }
+    const group = byCollection.get(collectionId);
+    if (group) {
+      group.push(item);
+    } else {
+      byCollection.set(collectionId, [item]);
+    }
+  }
+
+  const excluded = new Set<number>();
+
+  for (const group of byCollection.values()) {
+    if (group.length <= 1) {
+      continue;
+    }
+
+    const sorted = [...group].sort((a, b) => {
+      const keyCompare = getReleaseSortKey(a).localeCompare(getReleaseSortKey(b));
+      if (keyCompare !== 0) {
+        return keyCompare;
+      }
+      return a.tmdb_id - b.tmdb_id;
+    });
+
+    const firstPendingIndex = sorted.findIndex((item) => item.status === 'pending');
+    if (firstPendingIndex === -1) {
+      continue;
+    }
+
+    for (let i = firstPendingIndex + 1; i < sorted.length; i += 1) {
+      const laterEntry = sorted[i];
+      if (laterEntry) {
+        excluded.add(laterEntry.tmdb_id);
+      }
+    }
+  }
+
+  return excluded;
 }
 
 /** Result returned by `pickRandomMovie`. */
@@ -32,7 +89,16 @@ export function filterMoviesForPicker(
       ? filters.genre.trim().toLowerCase()
       : null;
 
+  const excludedSagaTmdbIds =
+    filters.respectSagaOrder !== false
+      ? getExcludedSagaTmdbIds(items)
+      : null;
+
   return items.filter((item) => {
+    if (excludedSagaTmdbIds?.has(item.tmdb_id)) {
+      return false;
+    }
+
     if (filters.status && filters.status !== 'all' && item.status !== filters.status) {
       return false;
     }

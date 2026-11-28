@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Calendar,
@@ -11,6 +11,7 @@ import {
   Clock,
   Film,
   History,
+  Layers,
   Loader2,
   Plus,
   RotateCcw,
@@ -18,6 +19,7 @@ import {
   Star,
   Trash2,
   User,
+  Users,
 } from 'lucide-react';
 import {
   DOWNLOAD_STATUS_LABELS,
@@ -29,6 +31,7 @@ import {
   type Movie,
   type MovieStatus,
   type RewatchIntent,
+  type TmdbCollection,
   type UserMovieWithDetails,
   type WatchEventType,
   type WatchHistoryEntry,
@@ -196,6 +199,57 @@ export function MovieDetailClient({
     type: 'success' | 'error';
     message: string;
   } | null>(null);
+
+  const [collection, setCollection] = useState<TmdbCollection | null>(null);
+  const [collectionLoading, setCollectionLoading] = useState(false);
+
+  const collectionId = resolvedMovie?.collection_id ?? null;
+
+  useEffect(() => {
+    if (!collectionId) {
+      setCollection(null);
+      setCollectionLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setCollectionLoading(true);
+
+    fetch(`/api/tmdb/collection/${collectionId}`, {
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          return null;
+        }
+        return (await res.json()) as TmdbCollection;
+      })
+      .then((data) => {
+        if (data && Array.isArray(data.parts)) {
+          const sortedParts = [...data.parts].sort((a, b) =>
+            (a.release_date || '9999').localeCompare(b.release_date || '9999')
+          );
+          setCollection({ ...data, parts: sortedParts });
+        } else {
+          setCollection(null);
+        }
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        setCollection(null);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setCollectionLoading(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [collectionId]);
 
   if (!resolvedMovie) {
     return null;
@@ -554,9 +608,102 @@ export function MovieDetailClient({
                 </div>
               </div>
             )}
+
+            {movie.cast_members && movie.cast_members.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <h2 className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-zinc-400 uppercase">
+                  <Users className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Reparto principal</span>
+                </h2>
+                <div className="flex flex-wrap gap-1.5">
+                  {movie.cast_members.map((actor) => (
+                    <span
+                      key={actor}
+                      className="rounded-full border border-zinc-700/80 bg-zinc-900/90 px-3 py-1 text-xs font-medium text-zinc-200"
+                    >
+                      {actor}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </section>
+
+      {/* Bloque de saga / colección */}
+      {movie.collection_id && (collectionLoading || (collection && collection.parts.length > 0)) && (
+        <section className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-6 sm:p-8">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Layers className="h-5 w-5 text-amber-400" />
+              <h2 className="text-lg font-semibold text-zinc-100">
+                Parte de la saga: {collection?.name ?? movie.collection_name ?? 'Colección'}
+              </h2>
+            </div>
+            {collectionLoading && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>Cargando entregas...</span>
+              </span>
+            )}
+          </div>
+
+          {collection && collection.parts.length > 0 && (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+              {collection.parts.map((part) => {
+                const partPosterUrl = getTmdbImageUrl(part.poster_path, 'w185');
+                const partYear =
+                  part.release_date && part.release_date.length >= 4
+                    ? part.release_date.slice(0, 4)
+                    : null;
+                const isCurrent = part.id === movie.tmdb_id;
+
+                return (
+                  <Link
+                    key={part.id}
+                    href={`/movies/${part.id}`}
+                    className={`group flex flex-col overflow-hidden rounded-xl border transition-colors ${
+                      isCurrent
+                        ? 'border-amber-500/60 bg-amber-500/10'
+                        : 'border-zinc-800 bg-zinc-950/60 hover:border-zinc-700'
+                    }`}
+                  >
+                    <div className="relative aspect-[2/3] w-full overflow-hidden bg-zinc-950">
+                      {partPosterUrl ? (
+                        <Image
+                          src={partPosterUrl}
+                          alt={part.title}
+                          fill
+                          sizes="(max-width: 640px) 50vw, 180px"
+                          className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-zinc-600">
+                          <Film className="h-8 w-8" />
+                        </div>
+                      )}
+                      {isCurrent && (
+                        <span className="absolute top-2 left-2 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-zinc-950">
+                          Actual
+                        </span>
+                      )}
+                    </div>
+                    <div className="space-y-0.5 p-2.5">
+                      <p className="line-clamp-2 text-xs font-semibold text-zinc-100 group-hover:text-amber-400">
+                        {part.title}
+                      </p>
+                      {partYear && (
+                        <p className="text-[11px] text-zinc-400">{partYear}</p>
+                      )}
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Vista previa (sin añadir aún) o formulario de seguimiento personal */}
       {isPreviewMode ? (

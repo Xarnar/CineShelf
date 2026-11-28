@@ -2,11 +2,14 @@ import type { Movie } from '../types/movie';
 import type {
   TmdbClient,
   TmdbClientConfig,
+  TmdbCollection,
   TmdbDiscoverParams,
   TmdbImageSize,
   TmdbMovieDetails,
   TmdbMovieSearchResult,
   TmdbPaginatedResponse,
+  TmdbPersonMovieCredits,
+  TmdbPersonSearchResult,
 } from './types';
 
 const TMDB_API_BASE_URL = 'https://api.themoviedb.org/3';
@@ -57,6 +60,10 @@ export function getTmdbImageUrl(
 export function mapTmdbDetailsToMovie(details: TmdbMovieDetails): Movie {
   const director =
     details.credits?.crew.find((member) => member.job === 'Director')?.name ?? null;
+  const castMembers = [...(details.credits?.cast ?? [])]
+    .sort((a, b) => a.order - b.order)
+    .slice(0, 10)
+    .map((member) => member.name);
   const keywords = (details.keywords?.keywords ?? []).map((keyword) => keyword.name);
   const voteAverage =
     typeof details.vote_average === 'number' && Number.isFinite(details.vote_average)
@@ -71,10 +78,14 @@ export function mapTmdbDetailsToMovie(details: TmdbMovieDetails): Movie {
     poster_path: details.poster_path ?? null,
     backdrop_path: details.backdrop_path ?? null,
     release_year: extractReleaseYear(details.release_date),
+    release_date: details.release_date || null,
     runtime: details.runtime ?? null,
     genres: details.genres ?? [],
     keywords,
     director,
+    cast_members: castMembers,
+    collection_id: details.belongs_to_collection?.id ?? null,
+    collection_name: details.belongs_to_collection?.name ?? null,
     vote_average: voteAverage,
     updated_at: new Date().toISOString(),
   };
@@ -169,6 +180,22 @@ export function createTmdbClient(config: TmdbClientConfig): TmdbClient {
         `/movie/${tmdbId}/recommendations`,
         { page }
       );
+    },
+
+    getCollection(collectionId: number) {
+      return request<TmdbCollection>(`/collection/${collectionId}`);
+    },
+
+    searchPeople(query: string, page = 1) {
+      return request<TmdbPaginatedResponse<TmdbPersonSearchResult>>('/search/person', {
+        query,
+        page,
+        include_adult: false,
+      });
+    },
+
+    getPersonMovieCredits(personId: number) {
+      return request<TmdbPersonMovieCredits>(`/person/${personId}/movie_credits`);
     },
   };
 }
