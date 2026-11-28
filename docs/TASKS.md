@@ -71,7 +71,37 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
 
 ---
 
+## Fase 6: Quick Wins de UX (Web + Móvil)
+- [x] **T-14: Ficha Completa Previa (sin añadir aún a biblioteca)**
+  - **Objetivo:** Permitir abrir `/movies/[id]` (Web) y `/movie/[id]` (Móvil) para cualquier película de TMDB sin que esté en `user_movies`, mostrando su ficha completa y el botón "Añadir a mi biblioteca".
+  - **Archivos:** `apps/web/src/app/api/tmdb/movie/[id]/route.ts`, `apps/web/src/app/movies/[id]/*`, `apps/mobile/src/app/movie/[id].tsx`, `apps/web/src/components/SearchMoviesClient.tsx`, `apps/mobile/src/app/(tabs)/search.tsx`.
+- [x] **T-15: Paginación en Mi Biblioteca (Web) + Filtros por Puntaje y Género (Biblioteca y Búsqueda)**
+  - **Objetivo:** Paginación en `LibraryClient.tsx` (ej. 24 películas por página), filtro por rango de calificación personal y TMDB en Biblioteca, y modo Explorar (`/discover/movie`) en `/search` con filtro por género y rango de puntaje TMDB.
+  - **Archivos:** `apps/web/src/components/LibraryClient.tsx`, `apps/web/src/app/api/tmdb/discover/route.ts`, `apps/web/src/components/SearchMoviesClient.tsx`, `apps/mobile/src/app/(tabs)/library.tsx`.
+- [x] **T-16: Modales Oscuros Personalizados en Android + Logo de CineShelf**
+  - **Objetivo:** Reemplazar `Alert.alert` en `apps/mobile` por un `<ConfirmModal>` oscuro estilo CineShelf; adaptar `logo.png` a negro `#09090b` y ámbar `#f59e0b` e integrarlo en `apps/mobile` (`icon.png`, `adaptive-icon.png`) y `apps/web` (`icon.png`, `Navbar`).
+  - **Archivos:** `apps/mobile/src/components/ConfirmModal.tsx`, `apps/mobile/assets/*`, `apps/mobile/app.json`, `apps/web/src/app/icon.png`, `apps/web/src/components/Navbar.tsx`.
+
+## Fase 7: Sagas, Cast y Backfill Seguro (Sin perder datos)
+- [ ] **T-17: Migración Aditiva SQL (`0002_sagas_and_cast.sql`) y Backfill**
+  - **Objetivo:** Añadir columnas opcionales a `movies` (`cast_members`, `collection_id`, `collection_name`, `release_date`) y crear endpoint/botón para rellenar metadatos faltantes de las películas ya guardadas sin tocar `user_movies`.
+- [ ] **T-18: Orden de Sagas en `¿Qué veo hoy?` y Sugerencia de Precuelas/Secuelas**
+  - **Objetivo:** Excluir secuelas pendientes cuando una entrega anterior de la misma saga sigue pendiente; mostrar bloque de saga al ver ficha/añadir película.
+- [ ] **T-19: Cast Principal y Búsqueda por Actores**
+  - **Objetivo:** Mostrar cast principal en ficha y permitir buscar películas por actor/persona (`/search/person`) en Web y Móvil, además de filtrar por actor en Biblioteca.
+
+## Fase 8: IA en Móvil y Listas Inteligentes
+- [ ] **T-20: Recomendaciones IA Seguras en Android**
+  - **Objetivo:** Aceptar `Authorization: Bearer <supabase_access_token>` en `/api/recommendations` y crear pantalla de Recomendaciones en `apps/mobile` conectada a Vercel.
+- [ ] **T-21: Listas Sugeridas y Autogeneradas**
+  - **Objetivo:** Añadir sugerencias inteligentes de listas en `/lists` (por duración, puntaje, género o Gemini) creables en 1 clic.
+
+## Fase 9: Integración Local con qBittorrent
+- [ ] **T-22: Agente Local `tools/qbittorrent-sync`**
+  - **Objetivo:** Script en Node.js para PC que consulta la WebUI API de qBittorrent y actualiza automáticamente `download_status` (`downloading` / `downloaded`) en Supabase.
+
+---
+
 ## Mejoras Futuras / Post-MVP (Ideas del usuario)
 - [ ] **UX de `🎲 ¿Qué veo hoy?`:** Mejorar la visualización del sorteo para que las películas no aparezcan simplemente una tras otra en el mismo espacio (ej. carrusel/ruleta horizontal, tarjetas deslizantes o revelación más cinematográfica).
-- [ ] **Recomendaciones IA en App Móvil:** Exponer la lógica de recomendaciones con Gemini vía Supabase Edge Function (o consumiendo el endpoint desplegado de `apps/web`) para no exponer `GEMINI_API_KEY` en el cliente móvil.
 - [ ] **Sincronización en vivo (Supabase Realtime):** Suscripción `postgres_changes` sobre `user_movies` y `lists` para que los cambios hechos en un dispositivo se reflejen automáticamente en el otro sin recargar.

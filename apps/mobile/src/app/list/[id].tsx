@@ -10,7 +10,6 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Image,
   Modal,
@@ -20,6 +19,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { ConfirmModal } from '@/components/ConfirmModal';
 import { fetchUserLibrary } from '@/lib/library';
 import { supabase } from '@/lib/supabase';
 import { colors, radii, sharedStyles, spacing } from '@/lib/theme';
@@ -43,7 +43,12 @@ export default function ListDetailScreen() {
   const [addModalVisible, setAddModalVisible] = useState(false);
   const [libraryMovies, setLibraryMovies] = useState<UserMovieWithDetails[]>([]);
   const [modalSearch, setModalSearch] = useState('');
+  const [modalError, setModalError] = useState<string | null>(null);
   const [isAddingMovie, setIsAddingMovie] = useState(false);
+  const [alertModal, setAlertModal] = useState<{
+    title: string;
+    message: string;
+  } | null>(null);
 
   const loadListDetail = useCallback(async () => {
     if (!user || !id) {
@@ -115,13 +120,13 @@ export default function ListDetailScreen() {
 
   const openAddModal = useCallback(async () => {
     if (!user) return;
+    setModalError(null);
     setAddModalVisible(true);
     try {
       const lib = await fetchUserLibrary(user.id);
       setLibraryMovies(lib);
     } catch (err) {
-      Alert.alert(
-        'Error',
+      setModalError(
         err instanceof Error ? err.message : 'No se pudo cargar tu biblioteca.'
       );
     }
@@ -173,9 +178,9 @@ export default function ListDetailScreen() {
         setItems((prev) => [...prev, { ...inserted, user_movie: userMovie }]);
         setAddModalVisible(false);
         setModalSearch('');
+        setModalError(null);
       } catch (err) {
-        Alert.alert(
-          'No se pudo añadir',
+        setModalError(
           err instanceof Error ? err.message : 'Ocurrió un error inesperado.'
         );
       } finally {
@@ -192,7 +197,7 @@ export default function ListDetailScreen() {
       .eq('id', item.id);
 
     if (deleteError) {
-      Alert.alert('Error', deleteError.message);
+      setAlertModal({ title: 'Error', message: deleteError.message });
       return;
     }
 
@@ -227,7 +232,10 @@ export default function ListDetailScreen() {
       ]);
 
       if (err1 || err2) {
-        Alert.alert('Error al reordenar', (err1 ?? err2)?.message);
+        setAlertModal({
+          title: 'Error al reordenar',
+          message: (err1 ?? err2)?.message ?? 'Ocurrió un error inesperado.',
+        });
         void loadListDetail();
       }
     },
@@ -386,6 +394,12 @@ export default function ListDetailScreen() {
               onChangeText={setModalSearch}
             />
 
+            {modalError ? (
+              <View style={styles.modalErrorBanner}>
+                <Text style={styles.modalErrorText}>{modalError}</Text>
+              </View>
+            ) : null}
+
             <FlatList
               data={availableToAdd}
               keyExtractor={(item) => item.id}
@@ -423,6 +437,14 @@ export default function ListDetailScreen() {
           </View>
         </View>
       </Modal>
+
+      <ConfirmModal
+        visible={alertModal !== null}
+        title={alertModal?.title ?? ''}
+        message={alertModal?.message ?? ''}
+        cancelText={null}
+        onConfirm={() => setAlertModal(null)}
+      />
     </View>
   );
 }
@@ -575,6 +597,19 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     color: colors.text,
     fontSize: 14,
+  },
+  modalErrorBanner: {
+    backgroundColor: colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
+    borderRadius: radii.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  modalErrorText: {
+    color: colors.dangerText,
+    fontSize: 12,
+    fontWeight: '600',
   },
   modalList: {
     maxHeight: 340,

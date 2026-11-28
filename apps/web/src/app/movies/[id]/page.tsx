@@ -1,7 +1,13 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Film, Library, Search } from 'lucide-react';
-import type { UserMovieWithDetails, WatchHistoryEntry } from '@cineshelf/shared';
+import {
+  createTmdbClient,
+  mapTmdbDetailsToMovie,
+  type Movie,
+  type UserMovieWithDetails,
+  type WatchHistoryEntry,
+} from '@cineshelf/shared';
 import { MovieDetailClient } from '@/components/MovieDetailClient';
 import { createClient } from '@/lib/supabase/server';
 
@@ -73,7 +79,29 @@ export default async function MovieDetailPage({ params }: MoviePageProps) {
     | null;
 
   if (!typedUserMovie || !typedUserMovie.movie) {
-    return <NotInLibraryView />;
+    const apiKey = process.env.TMDB_API_KEY?.trim();
+    if (!apiKey) {
+      return <NotInLibraryView />;
+    }
+
+    try {
+      const tmdb = createTmdbClient({ apiKey });
+      const details = await tmdb.getMovieDetails(tmdbId);
+      const previewMovie: Movie = {
+        ...mapTmdbDetailsToMovie(details),
+        updated_at: new Date().toISOString(),
+      };
+
+      return (
+        <MovieDetailClient
+          initialUserMovie={null}
+          previewMovie={previewMovie}
+          initialHistory={[]}
+        />
+      );
+    } catch {
+      return <NotInLibraryView />;
+    }
   }
 
   const { data: historyData } = await supabase

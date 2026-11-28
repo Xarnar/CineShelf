@@ -213,18 +213,28 @@ export default function SearchScreen() {
 
           return (
             <View style={styles.resultCard}>
-              {posterUrl ? (
-                <Image source={{ uri: posterUrl }} style={styles.poster} />
-              ) : (
-                <View style={[styles.poster, styles.posterFallback]}>
-                  <Ionicons name="film-outline" size={22} color={colors.textMuted} />
-                </View>
-              )}
+              <Pressable
+                onPress={() => router.push(`/movie/${item.id}`)}
+                style={({ pressed }) => pressed && styles.pressed}
+              >
+                {posterUrl ? (
+                  <Image source={{ uri: posterUrl }} style={styles.poster} />
+                ) : (
+                  <View style={[styles.poster, styles.posterFallback]}>
+                    <Ionicons name="film-outline" size={22} color={colors.textMuted} />
+                  </View>
+                )}
+              </Pressable>
 
               <View style={styles.resultBody}>
-                <Text style={styles.resultTitle} numberOfLines={2}>
-                  {item.title}
-                </Text>
+                <Pressable
+                  onPress={() => router.push(`/movie/${item.id}`)}
+                  style={({ pressed }) => pressed && styles.pressed}
+                >
+                  <Text style={styles.resultTitle} numberOfLines={2}>
+                    {item.title}
+                  </Text>
+                </Pressable>
                 <Text style={styles.resultMeta}>
                   {year}
                   {typeof item.vote_average === 'number' && item.vote_average > 0

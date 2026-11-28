@@ -4,7 +4,6 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -14,12 +13,22 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { ConfirmModal } from '@/components/ConfirmModal';
 import { supabase } from '@/lib/supabase';
 import { colors, radii, sharedStyles, spacing } from '@/lib/theme';
 import { useAuth } from '@/providers/AuthProvider';
 
 interface ListWithCount extends MovieList {
   itemCount: number;
+}
+
+interface ConfirmState {
+  title: string;
+  message: string;
+  confirmText?: string;
+  cancelText?: string | null;
+  destructive?: boolean;
+  onConfirm?: () => Promise<void> | void;
 }
 
 export default function ListsScreen() {
@@ -33,6 +42,9 @@ export default function ListsScreen() {
   const [newDescription, setNewDescription] = useState('');
   const [newIcon, setNewIcon] = useState('');
   const [isCreating, setIsCreating] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirmModal, setConfirmModal] = useState<ConfirmState | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadLists = useCallback(
@@ -95,10 +107,11 @@ export default function ListsScreen() {
     if (!user) return;
     const trimmedName = newName.trim();
     if (!trimmedName) {
-      Alert.alert('Nombre requerido', 'Escribe un nombre para tu lista.');
+      setFormError('Escribe un nombre para tu lista.');
       return;
     }
 
+    setFormError(null);
     setIsCreating(true);
     try {
       const { error: insertError } = await supabase.from('lists').insert({
@@ -115,11 +128,11 @@ export default function ListsScreen() {
       setNewName('');
       setNewDescription('');
       setNewIcon('');
+      setFormError(null);
       setModalVisible(false);
       await loadLists(false);
     } catch (err) {
-      Alert.alert(
-        'Error al crear lista',
+      setFormError(
         err instanceof Error ? err.message : 'Ocurrió un error inesperado.'
       );
     } finally {
@@ -127,36 +140,37 @@ export default function ListsScreen() {
     }
   }, [user, newName, newDescription, newIcon, loadLists]);
 
-  const handleDeleteList = useCallback(
-    (list: ListWithCount) => {
-      Alert.alert(
-        'Eliminar lista',
-        `¿Seguro que deseas eliminar "${list.name}"?`,
-        [
-          { text: 'Cancelar', style: 'cancel' },
-          {
-            text: 'Eliminar',
-            style: 'destructive',
-            onPress: () => {
-              void (async () => {
-                const { error: deleteError } = await supabase
-                  .from('lists')
-                  .delete()
-                  .eq('id', list.id);
+  const handleDeleteList = useCallback((list: ListWithCount) => {
+    setConfirmModal({
+      title: 'Eliminar lista',
+      message: `¿Seguro que deseas eliminar "${list.name}"?`,
+      confirmText: 'Eliminar',
+      cancelText: 'Cancelar',
+      destructive: true,
+      onConfirm: async () => {
+        setIsDeleting(true);
+        try {
+          const { error: deleteError } = await supabase
+            .from('lists')
+            .delete()
+            .eq('id', list.id);
 
-                if (deleteError) {
-                  Alert.alert('Error', deleteError.message);
-                  return;
-                }
-                setLists((prev) => prev.filter((item) => item.id !== list.id));
-              })();
-            },
-          },
-        ]
-      );
-    },
-    []
-  );
+          if (deleteError) {
+            setConfirmModal({
+              title: 'Error',
+              message: deleteError.message,
+              cancelText: null,
+            });
+            return;
+          }
+          setLists((prev) => prev.filter((item) => item.id !== list.id));
+          setConfirmModal(null);
+        } finally {
+          setIsDeleting(false);
+        }
+      },
+    });
+  }, []);
 
   if (isLoading) {
     return (
@@ -171,7 +185,10 @@ export default function ListsScreen() {
       <View style={styles.topBar}>
         <Text style={styles.topTitle}>Mis listas</Text>
         <Pressable
-          onPress={() => setModalVisible(true)}
+          onPress={() => {
+            setFormError(null);
+            setModalVisible(true);
+          }}
           style={({ pressed }) => [
             styles.newButton,
             pressed && styles.pressed,
@@ -251,6 +268,12 @@ export default function ListsScreen() {
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Nueva lista</Text>
 
+            {formError ? (
+              <View style={styles.formErrorBanner}>
+                <Text style={styles.formErrorText}>{formError}</Text>
+              </View>
+            ) : null}
+
             <Text style={styles.fieldLabel}>Nombre *</Text>
             <TextInput
               style={styles.input}
@@ -282,7 +305,10 @@ export default function ListsScreen() {
 
             <View style={styles.modalActions}>
               <Pressable
-                onPress={() => setModalVisible(false)}
+                onPress={() => {
+                  setFormError(null);
+                  setModalVisible(false);
+                }}
                 style={styles.cancelButton}
               >
                 <Text style={styles.cancelButtonText}>Cancelar</Text>
@@ -302,6 +328,28 @@ export default function ListsScreen() {
           </View>
         </View>
       </Modal>
+
+      <ConfirmModal
+        visible={confirmModal !== null}
+        title={confirmModal?.title ?? ''}
+        message={confirmModal?.message ?? ''}
+        confirmText={confirmModal?.confirmText}
+        cancelText={confirmModal?.cancelText}
+        destructive={confirmModal?.destructive}
+        isLoading={isDeleting}
+        onCancel={() => {
+          if (!isDeleting) {
+            setConfirmModal(null);
+          }
+        }}
+        onConfirm={() => {
+          if (confirmModal?.onConfirm) {
+            void confirmModal.onConfirm();
+          } else {
+            setConfirmModal(null);
+          }
+        }}
+      />
     </View>
   );
 }
@@ -421,6 +469,19 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: colors.text,
     marginBottom: spacing.xs,
+  },
+  formErrorBanner: {
+    backgroundColor: colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
+    borderRadius: radii.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  formErrorText: {
+    color: colors.dangerText,
+    fontSize: 12,
+    fontWeight: '600',
   },
   fieldLabel: {
     fontSize: 12,

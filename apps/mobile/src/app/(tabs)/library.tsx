@@ -1,5 +1,6 @@
 import {
   DOWNLOAD_STATUS_LABELS,
+  extractAvailableGenres,
   getTmdbImageUrl,
   MOVIE_STATUS_LABELS,
   type DownloadStatus,
@@ -27,6 +28,7 @@ import { useAuth } from '@/providers/AuthProvider';
 
 type StatusFilter = MovieStatus | 'all';
 type DownloadFilter = DownloadStatus | 'all';
+type RatingFilter = 'all' | '4_plus' | '3_plus' | 'unrated';
 
 const STATUS_FILTERS: Array<{ value: StatusFilter; label: string }> = [
   { value: 'all', label: 'Todas' },
@@ -43,6 +45,13 @@ const DOWNLOAD_FILTERS: Array<{ value: DownloadFilter; label: string }> = [
   { value: 'not_requested', label: DOWNLOAD_STATUS_LABELS.not_requested.label },
 ];
 
+const RATING_FILTERS: Array<{ value: RatingFilter; label: string }> = [
+  { value: 'all', label: 'Todas' },
+  { value: '4_plus', label: '4★+' },
+  { value: '3_plus', label: '3★+' },
+  { value: 'unrated', label: 'Sin calificar' },
+];
+
 export default function LibraryScreen() {
   const { user } = useAuth();
   const router = useRouter();
@@ -52,6 +61,8 @@ export default function LibraryScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [downloadFilter, setDownloadFilter] = useState<DownloadFilter>('all');
+  const [genreFilter, setGenreFilter] = useState<string>('all');
+  const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all');
   const [error, setError] = useState<string | null>(null);
 
   const loadLibrary = useCallback(
@@ -90,6 +101,8 @@ export default function LibraryScreen() {
     }, [loadLibrary])
   );
 
+  const availableGenres = useMemo(() => extractAvailableGenres(items), [items]);
+
   const filteredItems = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
@@ -98,6 +111,23 @@ export default function LibraryScreen() {
         return false;
       }
       if (downloadFilter !== 'all' && item.download_status !== downloadFilter) {
+        return false;
+      }
+      if (genreFilter !== 'all') {
+        const hasGenre = (item.movie.genres ?? []).some(
+          (g) => g.name.trim() === genreFilter
+        );
+        if (!hasGenre) {
+          return false;
+        }
+      }
+      if (ratingFilter === '4_plus' && (item.rating === null || item.rating < 4)) {
+        return false;
+      }
+      if (ratingFilter === '3_plus' && (item.rating === null || item.rating < 3)) {
+        return false;
+      }
+      if (ratingFilter === 'unrated' && item.rating !== null) {
         return false;
       }
       if (query) {
@@ -112,7 +142,7 @@ export default function LibraryScreen() {
       }
       return true;
     });
-  }, [items, searchQuery, statusFilter, downloadFilter]);
+  }, [items, searchQuery, statusFilter, downloadFilter, genreFilter, ratingFilter]);
 
   if (isLoading) {
     return (
@@ -183,6 +213,63 @@ export default function LibraryScreen() {
             );
           })}
         </ScrollView>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipsRow}
+        >
+          {RATING_FILTERS.map((chip) => {
+            const active = ratingFilter === chip.value;
+            return (
+              <Pressable
+                key={chip.value}
+                onPress={() => setRatingFilter(chip.value)}
+                style={[styles.chip, active && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {chip.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        {availableGenres.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipsRow}
+          >
+            <Pressable
+              onPress={() => setGenreFilter('all')}
+              style={[styles.chip, genreFilter === 'all' && styles.chipActive]}
+            >
+              <Text
+                style={[
+                  styles.chipText,
+                  genreFilter === 'all' && styles.chipTextActive,
+                ]}
+              >
+                Todos los géneros
+              </Text>
+            </Pressable>
+            {availableGenres.map((genre) => {
+              const active = genreFilter === genre;
+              return (
+                <Pressable
+                  key={genre}
+                  onPress={() => setGenreFilter(genre)}
+                  style={[styles.chip, active && styles.chipActive]}
+                >
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                    {genre}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
       </View>
 
       {error ? (

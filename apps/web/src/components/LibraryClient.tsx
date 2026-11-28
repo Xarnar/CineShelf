@@ -4,6 +4,8 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ChevronLeft,
+  ChevronRight,
   Download,
   Film,
   FilterX,
@@ -28,6 +30,10 @@ interface LibraryClientProps {
   loadError?: string | null;
 }
 
+type PersonalRatingFilter = 'all' | 'unrated' | '4_plus' | '3_to_4' | 'below_3';
+type TmdbRatingFilter = 'all' | '7_plus' | '8_plus';
+type PageSizeOption = 24 | 48 | 96;
+
 const STATUS_OPTIONS: Array<{ value: 'all' | MovieStatus; label: string }> = [
   { value: 'all', label: 'Todas' },
   { value: 'pending', label: MOVIE_STATUS_LABELS.pending.label },
@@ -42,6 +48,25 @@ const DOWNLOAD_OPTIONS: Array<{ value: 'all' | DownloadStatus; label: string }> 
   { value: 'downloading', label: DOWNLOAD_STATUS_LABELS.downloading.label },
   { value: 'downloaded', label: DOWNLOAD_STATUS_LABELS.downloaded.label },
 ];
+
+const PERSONAL_RATING_OPTIONS: Array<{
+  value: PersonalRatingFilter;
+  label: string;
+}> = [
+  { value: 'all', label: 'Todas' },
+  { value: 'unrated', label: 'Sin calificar' },
+  { value: '4_plus', label: '4★ o más' },
+  { value: '3_to_4', label: '3★ a 3.5★' },
+  { value: 'below_3', label: 'Menos de 3★' },
+];
+
+const TMDB_RATING_OPTIONS: Array<{ value: TmdbRatingFilter; label: string }> = [
+  { value: 'all', label: 'Cualquier nota' },
+  { value: '7_plus', label: '7.0+' },
+  { value: '8_plus', label: '8.0+' },
+];
+
+const PAGE_SIZE_OPTIONS: PageSizeOption[] = [24, 48, 96];
 
 const STATUS_BADGE_CLASSES: Record<MovieStatus, string> = {
   pending: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
@@ -80,13 +105,21 @@ export function LibraryClient({
   const [downloadFilter, setDownloadFilter] = useState<'all' | DownloadStatus>(
     initialDownloadStatus
   );
+  const [personalRatingFilter, setPersonalRatingFilter] =
+    useState<PersonalRatingFilter>('all');
+  const [tmdbRatingFilter, setTmdbRatingFilter] =
+    useState<TmdbRatingFilter>('all');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(24);
 
   useEffect(() => {
     setStatusFilter(initialStatus);
+    setCurrentPage(1);
   }, [initialStatus]);
 
   useEffect(() => {
     setDownloadFilter(initialDownloadStatus);
+    setCurrentPage(1);
   }, [initialDownloadStatus]);
 
   const availableGenres = useMemo<MovieGenre[]>(() => {
@@ -125,6 +158,41 @@ export function LibraryClient({
         }
       }
 
+      if (personalRatingFilter === 'unrated' && item.rating !== null) {
+        return false;
+      }
+      if (
+        personalRatingFilter === '4_plus' &&
+        (item.rating === null || item.rating < 4)
+      ) {
+        return false;
+      }
+      if (
+        personalRatingFilter === '3_to_4' &&
+        (item.rating === null || item.rating < 3 || item.rating >= 4)
+      ) {
+        return false;
+      }
+      if (
+        personalRatingFilter === 'below_3' &&
+        (item.rating === null || item.rating >= 3)
+      ) {
+        return false;
+      }
+
+      if (
+        tmdbRatingFilter === '7_plus' &&
+        (item.movie.vote_average === null || item.movie.vote_average < 7)
+      ) {
+        return false;
+      }
+      if (
+        tmdbRatingFilter === '8_plus' &&
+        (item.movie.vote_average === null || item.movie.vote_average < 8)
+      ) {
+        return false;
+      }
+
       if (normalizedQuery) {
         const title = item.movie.title.toLowerCase();
         const originalTitle = item.movie.original_title?.toLowerCase() ?? '';
@@ -140,19 +208,42 @@ export function LibraryClient({
 
       return true;
     });
-  }, [initialItems, searchQuery, statusFilter, genreFilter, downloadFilter]);
+  }, [
+    initialItems,
+    searchQuery,
+    statusFilter,
+    genreFilter,
+    downloadFilter,
+    personalRatingFilter,
+    tmdbRatingFilter,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * pageSize;
+  const endIndex = Math.min(startIndex + pageSize, filteredItems.length);
+
+  const paginatedItems = useMemo(
+    () => filteredItems.slice(startIndex, endIndex),
+    [filteredItems, startIndex, endIndex]
+  );
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
     statusFilter !== 'all' ||
     genreFilter !== 'all' ||
-    downloadFilter !== 'all';
+    downloadFilter !== 'all' ||
+    personalRatingFilter !== 'all' ||
+    tmdbRatingFilter !== 'all';
 
   function resetFilters() {
     setSearchQuery('');
     setStatusFilter('all');
     setGenreFilter('all');
     setDownloadFilter('all');
+    setPersonalRatingFilter('all');
+    setTmdbRatingFilter('all');
+    setCurrentPage(1);
   }
 
   return (
@@ -202,7 +293,10 @@ export function LibraryClient({
                 <button
                   key={option.value}
                   type="button"
-                  onClick={() => setStatusFilter(option.value)}
+                  onClick={() => {
+                    setStatusFilter(option.value);
+                    setCurrentPage(1);
+                  }}
                   className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
                     active
                       ? 'bg-amber-500 text-zinc-950'
@@ -216,12 +310,15 @@ export function LibraryClient({
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-            <div className="relative md:col-span-5">
+            <div className="relative md:col-span-6">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-500" />
               <input
                 type="search"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setCurrentPage(1);
+                }}
                 placeholder="Buscar por título o director..."
                 aria-label="Buscar por título o director"
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-950/80 py-2.5 pr-3 pl-9 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/40 focus:outline-none"
@@ -231,7 +328,10 @@ export function LibraryClient({
             <div className="md:col-span-3">
               <select
                 value={genreFilter}
-                onChange={(e) => setGenreFilter(e.target.value)}
+                onChange={(e) => {
+                  setGenreFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
                 aria-label="Filtrar por género"
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/40 focus:outline-none"
               >
@@ -247,9 +347,10 @@ export function LibraryClient({
             <div className="md:col-span-3">
               <select
                 value={downloadFilter}
-                onChange={(e) =>
-                  setDownloadFilter(e.target.value as 'all' | DownloadStatus)
-                }
+                onChange={(e) => {
+                  setDownloadFilter(e.target.value as 'all' | DownloadStatus);
+                  setCurrentPage(1);
+                }}
                 aria-label="Filtrar por estado de descarga"
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/40 focus:outline-none"
               >
@@ -261,7 +362,43 @@ export function LibraryClient({
               </select>
             </div>
 
-            <div className="flex items-center md:col-span-1 md:justify-end">
+            <div className="md:col-span-4">
+              <select
+                value={personalRatingFilter}
+                onChange={(e) => {
+                  setPersonalRatingFilter(e.target.value as PersonalRatingFilter);
+                  setCurrentPage(1);
+                }}
+                aria-label="Filtrar por calificación personal"
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/40 focus:outline-none"
+              >
+                {PERSONAL_RATING_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    Mi nota: {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-4">
+              <select
+                value={tmdbRatingFilter}
+                onChange={(e) => {
+                  setTmdbRatingFilter(e.target.value as TmdbRatingFilter);
+                  setCurrentPage(1);
+                }}
+                aria-label="Filtrar por puntuación TMDB"
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/40 focus:outline-none"
+              >
+                {TMDB_RATING_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    TMDB: {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center md:col-span-4 md:justify-end">
               {hasActiveFilters && (
                 <button
                   type="button"
@@ -270,7 +407,7 @@ export function LibraryClient({
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2.5 text-sm text-zinc-300 transition-colors hover:border-amber-500/40 hover:text-amber-300 md:w-auto"
                 >
                   <FilterX className="h-4 w-4" />
-                  <span className="md:hidden">Limpiar filtros</span>
+                  <span>Limpiar filtros</span>
                 </button>
               )}
             </div>
@@ -313,8 +450,9 @@ export function LibraryClient({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {filteredItems.map((item) => {
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+            {paginatedItems.map((item) => {
             const posterUrl = getTmdbImageUrl(item.movie.poster_path, 'w500');
             const statusMeta = MOVIE_STATUS_LABELS[item.status];
             const downloadMeta = DOWNLOAD_STATUS_LABELS[item.download_status];
@@ -382,6 +520,65 @@ export function LibraryClient({
               </Link>
             );
           })}
+          </div>
+
+          <nav
+            aria-label="Paginación de biblioteca"
+            className="flex flex-col gap-3 rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <p className="text-sm text-zinc-400">
+              {`Mostrando ${startIndex + 1}–${endIndex} de ${filteredItems.length} ${
+                filteredItems.length === 1 ? 'película' : 'películas'
+              }`}
+            </p>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-400">
+                <span>Por página</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value) as PageSizeOption);
+                    setCurrentPage(1);
+                  }}
+                  aria-label="Películas por página"
+                  className="rounded-lg border border-zinc-800 bg-zinc-950/80 px-2.5 py-1.5 text-xs font-medium text-zinc-100 focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/40 focus:outline-none"
+                >
+                  {PAGE_SIZE_OPTIONS.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={safePage <= 1}
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-amber-500/40 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Anterior</span>
+                </button>
+
+                <span className="text-xs font-medium text-zinc-400">
+                  {safePage} / {totalPages}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={safePage >= totalPages}
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-amber-500/40 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <span>Siguiente</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </nav>
         </div>
       )}
     </div>

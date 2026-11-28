@@ -3,8 +3,12 @@
     "name": "CineShelf",
     "slug": "cineshelf",
     "version": "0.1.0",
+    "icon": "./assets/icon.png",
     "orientation": "portrait",
-    "platforms": ["ios", "android"],
+    "platforms": [
+      "ios",
+      "android"
+    ],
     "scheme": "cineshelf",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
@@ -21,8 +25,20 @@
     "android": {
       "package": "com.cineshelf.app",
       "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#09090b"
       }
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "a8d9f23e-c98a-4369-a5a7-13dca3d33d7b"
+      }
+    },
+    "owner": "xarnar"
   }
 }

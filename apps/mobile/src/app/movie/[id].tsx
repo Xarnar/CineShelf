@@ -1,11 +1,14 @@
 import {
+  createTmdbClient,
   DOWNLOAD_STATUS_FLOW,
   DOWNLOAD_STATUS_LABELS,
   getTmdbImageUrl,
+  mapTmdbDetailsToMovie,
   MOVIE_STATUS_LABELS,
   RATING_STEPS,
   REWATCH_INTENT_LABELS,
   type DownloadStatus,
+  type Movie,
   type MovieStatus,
   type RewatchIntent,
   type UserMovieWithDetails,
@@ -15,7 +18,6 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -24,10 +26,20 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { ConfirmModal } from '@/components/ConfirmModal';
 import { formatRuntime } from '@/lib/library';
 import { supabase } from '@/lib/supabase';
 import { colors, radii, sharedStyles, spacing } from '@/lib/theme';
 import { useAuth } from '@/providers/AuthProvider';
+
+interface ModalState {
+  title: string;
+  message: string;
+  confirmText?: string;
+  cancelText?: string | null;
+  destructive?: boolean;
+  onConfirm?: () => Promise<void> | void;
+}
 
 const MOVIE_STATUS_OPTIONS: MovieStatus[] = ['pending', 'watched', 'abandoned'];
 const REWATCH_OPTIONS: RewatchIntent[] = ['yes', 'neutral', 'no'];
@@ -39,9 +51,13 @@ export default function MovieDetailScreen() {
   const tmdbId = Number.parseInt(id ?? '', 10);
 
   const [entry, setEntry] = useState<UserMovieWithDetails | null>(null);
+  const [previewMovie, setPreviewMovie] = useState<Movie | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isAdding, setIsAdding] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isRewatching, setIsRewatching] = useState(false);
+  const [isModalLoading, setIsModalLoading] = useState(false);
+  const [modal, setModal] = useState<ModalState | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Editable state
@@ -82,7 +98,23 @@ export default function MovieDetailScreen() {
 
       if (!row || !row.movie) {
         setEntry(null);
-        setError('Esta película no está en tu biblioteca.');
+        const tmdbApiKey = process.env.EXPO_PUBLIC_TMDB_API_KEY?.trim() ?? '';
+        if (!tmdbApiKey) {
+          setPreviewMovie(null);
+          setError('Esta película no está en tu biblioteca y falta configurar TMDB.');
+          return;
+        }
+
+        const tmdbClient = createTmdbClient({
+          apiKey: tmdbApiKey,
+          language: 'es-MX',
+        });
+        const details = await tmdbClient.getMovieDetails(tmdbId);
+        const mapped = mapTmdbDetailsToMovie(details);
+        setPreviewMovie({
+          ...mapped,
+          updated_at: new Date().toISOString(),
+        });
         return;
       }
 
@@ -90,6 +122,7 @@ export default function MovieDetailScreen() {
         ...row,
         movie: row.movie,
       };
+      setPreviewMovie(null);
       setEntry(loaded);
       setStatus(loaded.status);
       setRating(loaded.rating);
@@ -104,6 +137,69 @@ export default function MovieDetailScreen() {
       setIsLoading(false);
     }
   }, [user, tmdbId]);
+
+  const handleAddToLibrary = useCallback(async () => {
+    if (!user || !previewMovie || isAdding) return;
+
+    setIsAdding(true);
+    try {
+      const moviePayload = {
+        tmdb_id: previewMovie.tmdb_id,
+        title: previewMovie.title,
+        original_title: previewMovie.original_title,
+        overview: previewMovie.overview,
+        poster_path: previewMovie.poster_path,
+        backdrop_path: previewMovie.backdrop_path,
+        release_year: previewMovie.release_year,
+        runtime: previewMovie.runtime,
+        genres: previewMovie.genres,
+        keywords: previewMovie.keywords,
+        director: previewMovie.director,
+        vote_average: previewMovie.vote_average,
+      };
+
+      const { error: movieError } = await supabase
+        .from('movies')
+        .upsert(moviePayload, { onConflict: 'tmdb_id' });
+
+      if (movieError) {
+        throw new Error(movieError.message);
+      }
+
+      const { data: insertedRow, error: userMovieError } = await supabase
+        .from('user_movies')
+        .insert({
+          user_id: user.id,
+          tmdb_id: previewMovie.tmdb_id,
+          status: 'pending',
+          download_status: 'not_requested',
+        })
+        .select('*, movie:movies(*)')
+        .single();
+
+      if (userMovieError) {
+        throw new Error(userMovieError.message);
+      }
+
+      const loaded = insertedRow as UserMovieWithDetails;
+      setPreviewMovie(null);
+      setEntry(loaded);
+      setStatus(loaded.status);
+      setRating(loaded.rating);
+      setRewatchIntent(loaded.rewatch_intent);
+      setDownloadStatus(loaded.download_status);
+      setNotes(loaded.notes ?? '');
+    } catch (err) {
+      setModal({
+        title: 'No se pudo añadir',
+        message:
+          err instanceof Error ? err.message : 'Ocurrió un error inesperado.',
+        cancelText: null,
+      });
+    } finally {
+      setIsAdding(false);
+    }
+  }, [user, previewMovie, isAdding]);
 
   useEffect(() => {
     void loadMovie();
@@ -174,12 +270,18 @@ export default function MovieDetailScreen() {
           : null
       );
 
-      Alert.alert('Guardado', 'Los cambios se guardaron correctamente.');
+      setModal({
+        title: 'Guardado',
+        message: 'Los cambios se guardaron correctamente.',
+        cancelText: null,
+      });
     } catch (err) {
-      Alert.alert(
-        'Error al guardar',
-        err instanceof Error ? err.message : 'Ocurrió un error inesperado.'
-      );
+      setModal({
+        title: 'Error al guardar',
+        message:
+          err instanceof Error ? err.message : 'Ocurrió un error inesperado.',
+        cancelText: null,
+      });
     } finally {
       setIsSaving(false);
     }
@@ -235,15 +337,20 @@ export default function MovieDetailScreen() {
           : null
       );
 
-      Alert.alert(
-        'Revisionado registrado',
-        `Total de revisionados: ${nextRewatchCount}`
-      );
+      setModal({
+        title: 'Revisionado registrado',
+        message: `Total de revisionados: ${nextRewatchCount}`,
+        cancelText: null,
+      });
     } catch (err) {
-      Alert.alert(
-        'Error',
-        err instanceof Error ? err.message : 'No se pudo registrar el revisionado.'
-      );
+      setModal({
+        title: 'Error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo registrar el revisionado.',
+        cancelText: null,
+      });
     } finally {
       setIsRewatching(false);
     }
@@ -252,32 +359,36 @@ export default function MovieDetailScreen() {
   const handleDelete = useCallback(() => {
     if (!user || !entry) return;
 
-    Alert.alert(
-      'Eliminar de mi biblioteca',
-      `¿Seguro que deseas eliminar "${entry.movie.title}" de tu biblioteca?`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Eliminar',
-          style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              const { error: deleteError } = await supabase
-                .from('user_movies')
-                .delete()
-                .eq('id', entry.id)
-                .eq('user_id', user.id);
+    setModal({
+      title: 'Eliminar de mi biblioteca',
+      message: `¿Seguro que deseas eliminar "${entry.movie.title}" de tu biblioteca?`,
+      confirmText: 'Eliminar',
+      cancelText: 'Cancelar',
+      destructive: true,
+      onConfirm: async () => {
+        setIsModalLoading(true);
+        try {
+          const { error: deleteError } = await supabase
+            .from('user_movies')
+            .delete()
+            .eq('id', entry.id)
+            .eq('user_id', user.id);
 
-              if (deleteError) {
-                Alert.alert('Error', deleteError.message);
-                return;
-              }
-              router.back();
-            })();
-          },
-        },
-      ]
-    );
+          if (deleteError) {
+            setModal({
+              title: 'Error',
+              message: deleteError.message,
+              cancelText: null,
+            });
+            return;
+          }
+          setModal(null);
+          router.back();
+        } finally {
+          setIsModalLoading(false);
+        }
+      },
+    });
   }, [user, entry, router]);
 
   if (isLoading) {
@@ -288,7 +399,9 @@ export default function MovieDetailScreen() {
     );
   }
 
-  if (error || !entry) {
+  const movie = entry?.movie ?? previewMovie;
+
+  if (error || !movie) {
     return (
       <View style={sharedStyles.centered}>
         <Text style={styles.errorStateText}>
@@ -301,15 +414,16 @@ export default function MovieDetailScreen() {
     );
   }
 
-  const posterUrl = getTmdbImageUrl(entry.movie.poster_path, 'w342');
+  const posterUrl = getTmdbImageUrl(movie.poster_path, 'w342');
 
   return (
-    <ScrollView
-      style={sharedStyles.screen}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-    >
-      <Stack.Screen options={{ title: entry.movie.title }} />
+    <>
+      <ScrollView
+        style={sharedStyles.screen}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
+      <Stack.Screen options={{ title: movie.title }} />
 
       <View style={styles.heroRow}>
         {posterUrl ? (
@@ -321,26 +435,26 @@ export default function MovieDetailScreen() {
         )}
 
         <View style={styles.heroInfo}>
-          <Text style={styles.title}>{entry.movie.title}</Text>
-          {entry.movie.original_title &&
-          entry.movie.original_title !== entry.movie.title ? (
-            <Text style={styles.originalTitle}>
-              {entry.movie.original_title}
-            </Text>
+          <Text style={styles.title}>{movie.title}</Text>
+          {movie.original_title && movie.original_title !== movie.title ? (
+            <Text style={styles.originalTitle}>{movie.original_title}</Text>
           ) : null}
 
           <Text style={styles.metaLine}>
-            {entry.movie.release_year ?? '—'} ·{' '}
-            {formatRuntime(entry.movie.runtime)}
+            {movie.release_year ?? '—'} · {formatRuntime(movie.runtime)}
           </Text>
 
-          {entry.movie.director ? (
-            <Text style={styles.directorText}>
-              Dir. {entry.movie.director}
+          {movie.director ? (
+            <Text style={styles.directorText}>Dir. {movie.director}</Text>
+          ) : null}
+
+          {typeof movie.vote_average === 'number' && movie.vote_average > 0 ? (
+            <Text style={styles.voteBadgeText}>
+              ★ TMDB {movie.vote_average.toFixed(1)}
             </Text>
           ) : null}
 
-          {entry.rewatch_count > 0 ? (
+          {entry && entry.rewatch_count > 0 ? (
             <Text style={styles.rewatchCountText}>
               Revisionados: {entry.rewatch_count}
             </Text>
@@ -348,9 +462,9 @@ export default function MovieDetailScreen() {
         </View>
       </View>
 
-      {entry.movie.genres.length > 0 ? (
+      {movie.genres.length > 0 ? (
         <View style={styles.genresWrap}>
-          {entry.movie.genres.map((genre) => (
+          {movie.genres.map((genre) => (
             <View key={genre.id} style={styles.genreChip}>
               <Text style={styles.genreChipText}>{genre.name}</Text>
             </View>
@@ -358,12 +472,59 @@ export default function MovieDetailScreen() {
         </View>
       ) : null}
 
-      {entry.movie.overview ? (
+      {movie.overview ? (
         <View style={styles.sectionCard}>
           <Text style={styles.sectionLabel}>Sinopsis</Text>
-          <Text style={styles.overviewText}>{entry.movie.overview}</Text>
+          <Text style={styles.overviewText}>{movie.overview}</Text>
         </View>
       ) : null}
+
+      {movie.keywords && movie.keywords.length > 0 ? (
+        <View style={styles.sectionCard}>
+          <Text style={styles.sectionLabel}>Palabras clave</Text>
+          <View style={styles.keywordsWrap}>
+            {movie.keywords.slice(0, 12).map((kw) => (
+              <View key={kw} style={styles.keywordChip}>
+                <Text style={styles.keywordChipText}>#{kw}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {!entry ? (
+        <View style={styles.sectionCard}>
+          <Text style={styles.sectionLabel}>Vista previa de TMDB</Text>
+          <Text style={styles.previewHintText}>
+            Esta película aún no está en tu biblioteca personal. Añádela para
+            registrar su estado, calificación, descarga y notas.
+          </Text>
+          <Pressable
+            onPress={() => void handleAddToLibrary()}
+            disabled={isAdding}
+            style={({ pressed }) => [
+              styles.addLibraryButton,
+              pressed && styles.pressed,
+            ]}
+          >
+            {isAdding ? (
+              <ActivityIndicator size="small" color={colors.primaryText} />
+            ) : (
+              <>
+                <Ionicons
+                  name="add-circle-outline"
+                  size={18}
+                  color={colors.primaryText}
+                />
+                <Text style={styles.addLibraryButtonText}>
+                  Añadir a mi biblioteca
+                </Text>
+              </>
+            )}
+          </Pressable>
+        </View>
+      ) : (
+        <>
 
       <View style={styles.sectionCard}>
         <Text style={styles.sectionLabel}>Estado</Text>
@@ -550,7 +711,32 @@ export default function MovieDetailScreen() {
         <Ionicons name="trash-outline" size={16} color={colors.dangerText} />
         <Text style={styles.deleteButtonText}>Eliminar de mi biblioteca</Text>
       </Pressable>
-    </ScrollView>
+        </>
+      )}
+      </ScrollView>
+
+      <ConfirmModal
+        visible={modal !== null}
+        title={modal?.title ?? ''}
+        message={modal?.message ?? ''}
+        confirmText={modal?.confirmText}
+        cancelText={modal?.cancelText}
+        destructive={modal?.destructive}
+        isLoading={isModalLoading}
+        onCancel={() => {
+          if (!isModalLoading) {
+            setModal(null);
+          }
+        }}
+        onConfirm={() => {
+          if (modal?.onConfirm) {
+            void modal.onConfirm();
+          } else {
+            setModal(null);
+          }
+        }}
+      />
+    </>
   );
 }
 
@@ -613,11 +799,54 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.textSecondary,
   },
+  voteBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primaryLight,
+    marginTop: 2,
+  },
   rewatchCountText: {
     fontSize: 12,
     fontWeight: '700',
     color: colors.primaryLight,
     marginTop: 4,
+  },
+  keywordsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
+  keywordChip: {
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+  },
+  keywordChipText: {
+    fontSize: 11,
+    color: colors.textMuted,
+  },
+  previewHintText: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    lineHeight: 19,
+  },
+  addLibraryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    backgroundColor: colors.primary,
+    borderRadius: radii.md,
+    paddingVertical: 14,
+    marginTop: spacing.xs,
+  },
+  addLibraryButtonText: {
+    color: colors.primaryText,
+    fontSize: 15,
+    fontWeight: '800',
   },
   genresWrap: {
     flexDirection: 'row',

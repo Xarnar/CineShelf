@@ -11,6 +11,8 @@ import {
   Clock,
   Film,
   History,
+  Loader2,
+  Plus,
   RotateCcw,
   Save,
   Star,
@@ -24,6 +26,7 @@ import {
   WATCH_EVENT_LABELS,
   getTmdbImageUrl,
   type DownloadStatus,
+  type Movie,
   type MovieStatus,
   type RewatchIntent,
   type UserMovieWithDetails,
@@ -33,7 +36,8 @@ import {
 import { createClient } from '@/lib/supabase/client';
 
 interface MovieDetailClientProps {
-  initialUserMovie: UserMovieWithDetails;
+  initialUserMovie: UserMovieWithDetails | null;
+  previewMovie?: Movie | null;
   initialHistory: WatchHistoryEntry[];
 }
 
@@ -152,31 +156,38 @@ function StarRatingInput({
 
 export function MovieDetailClient({
   initialUserMovie,
+  previewMovie = null,
   initialHistory,
 }: MovieDetailClientProps) {
   const router = useRouter();
-  const { movie } = initialUserMovie;
+  const resolvedMovie = initialUserMovie?.movie ?? previewMovie;
+  const isPreviewMode = initialUserMovie === null;
 
   const [savedStatus, setSavedStatus] = useState<MovieStatus>(
-    initialUserMovie.status
+    initialUserMovie?.status ?? 'pending'
   );
-  const [status, setStatus] = useState<MovieStatus>(initialUserMovie.status);
-  const [rating, setRating] = useState<number | null>(initialUserMovie.rating);
+  const [status, setStatus] = useState<MovieStatus>(
+    initialUserMovie?.status ?? 'pending'
+  );
+  const [rating, setRating] = useState<number | null>(
+    initialUserMovie?.rating ?? null
+  );
   const [rewatchIntent, setRewatchIntent] = useState<RewatchIntent | null>(
-    initialUserMovie.rewatch_intent
+    initialUserMovie?.rewatch_intent ?? null
   );
   const [downloadStatus, setDownloadStatus] = useState<DownloadStatus>(
-    initialUserMovie.download_status
+    initialUserMovie?.download_status ?? 'not_requested'
   );
   const [watchedAtDate, setWatchedAtDate] = useState<string>(
-    toDateInputValue(initialUserMovie.watched_at)
+    toDateInputValue(initialUserMovie?.watched_at ?? null)
   );
-  const [notes, setNotes] = useState<string>(initialUserMovie.notes ?? '');
+  const [notes, setNotes] = useState<string>(initialUserMovie?.notes ?? '');
   const [rewatchCount, setRewatchCount] = useState<number>(
-    initialUserMovie.rewatch_count
+    initialUserMovie?.rewatch_count ?? 0
   );
   const [history, setHistory] = useState<WatchHistoryEntry[]>(initialHistory);
 
+  const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
   const [rewatching, setRewatching] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -186,11 +197,57 @@ export function MovieDetailClient({
     message: string;
   } | null>(null);
 
+  if (!resolvedMovie) {
+    return null;
+  }
+
+  const movie = resolvedMovie;
   const backdropUrl = getTmdbImageUrl(movie.backdrop_path, 'w780');
   const posterUrl = getTmdbImageUrl(movie.poster_path, 'w500');
 
+  async function handleAddToLibrary() {
+    if (adding) {
+      return;
+    }
+
+    setAdding(true);
+    setFeedback(null);
+
+    try {
+      const response = await fetch('/api/library/add', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ tmdbId: movie.tmdb_id }),
+      });
+
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        throw new Error(
+          data.error || 'No se pudo añadir la película a tu biblioteca.'
+        );
+      }
+
+      router.refresh();
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo añadir la película a tu biblioteca.',
+      });
+    } finally {
+      setAdding(false);
+    }
+  }
+
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
+    if (!initialUserMovie) {
+      return;
+    }
     setSaving(true);
     setFeedback(null);
 
@@ -268,6 +325,9 @@ export function MovieDetailClient({
   }
 
   async function handleRegisterRewatch() {
+    if (!initialUserMovie) {
+      return;
+    }
     setRewatching(true);
     setFeedback(null);
 
@@ -329,6 +389,9 @@ export function MovieDetailClient({
   }
 
   async function handleDelete() {
+    if (!initialUserMovie) {
+      return;
+    }
     setDeleting(true);
     setFeedback(null);
 
@@ -359,11 +422,11 @@ export function MovieDetailClient({
     <div className="space-y-8 py-2">
       <div>
         <Link
-          href="/library"
+          href={isPreviewMode ? '/search' : '/library'}
           className="inline-flex items-center gap-2 text-sm font-medium text-zinc-400 transition-colors hover:text-amber-400"
         >
           <ArrowLeft className="h-4 w-4" />
-          <span>Volver a mi biblioteca</span>
+          <span>{isPreviewMode ? 'Volver a buscar' : 'Volver a mi biblioteca'}</span>
         </Link>
       </div>
 
@@ -495,8 +558,56 @@ export function MovieDetailClient({
         </div>
       </section>
 
-      {/* Formulario de seguimiento personal */}
-      <section className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-6 sm:p-8">
+      {/* Vista previa (sin añadir aún) o formulario de seguimiento personal */}
+      {isPreviewMode ? (
+        <section className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-6 sm:p-8">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <h2 className="text-lg font-semibold text-zinc-100">
+                Vista previa de TMDB
+              </h2>
+              <p className="text-sm text-zinc-400">
+                Esta película aún no está en tu biblioteca personal. Añádela
+                para registrar su estado, calificación, descarga y notas.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleAddToLibrary}
+              disabled={adding}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {adding ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Añadiendo...</span>
+                </>
+              ) : (
+                <>
+                  <Plus className="h-4 w-4" />
+                  <span>Añadir a mi biblioteca</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {feedback && (
+            <div
+              role="status"
+              className={`mt-4 flex items-center gap-2 rounded-xl border p-3.5 text-sm ${
+                feedback.type === 'success'
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                  : 'border-red-500/30 bg-red-500/10 text-red-200'
+              }`}
+            >
+              <span>{feedback.message}</span>
+            </div>
+          )}
+        </section>
+      ) : (
+        <>
+          <section className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-6 sm:p-8">
         <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-lg font-semibold text-zinc-100">
@@ -757,6 +868,8 @@ export function MovieDetailClient({
             })}
           </ul>
         </section>
+      )}
+        </>
       )}
     </div>
   );

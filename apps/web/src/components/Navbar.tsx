@@ -1,12 +1,12 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import {
   Dices,
   Download,
-  Film,
   History,
   LayoutDashboard,
   Library,
@@ -61,9 +61,13 @@ export function Navbar() {
           href="/"
           className="flex items-center gap-2.5 text-zinc-100 transition-colors hover:text-amber-400"
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30">
-            <Film className="h-5 w-5" />
-          </span>
+          <Image
+            src="/logo.png"
+            alt="CineShelf"
+            width={36}
+            height={36}
+            className="h-9 w-9 rounded-lg object-cover ring-1 ring-amber-500/30"
+          />
           <span className="text-lg font-bold tracking-tight">
             Cine<span className="text-amber-400">Shelf</span>
           </span>
