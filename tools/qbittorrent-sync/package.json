@@ -1,0 +1,16 @@
+{
+  "name": "@cineshelf/qbittorrent-sync",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file=.env src/index.ts",
+    "once": "node --env-file=.env src/index.ts --once",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/matcher.test.ts"
+  },
+  "dependencies": {
+    "@cineshelf/shared": "*",
+    "@supabase/supabase-js": "^2.119.2"
+  }
+}

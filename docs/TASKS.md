@@ -107,7 +107,7 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
 
 ## Fase 9: Integración Local con qBittorrent
 
-- [ ] **T-22: Agente Local `tools/qbittorrent-sync`**
+- [x] **T-22: Agente Local `tools/qbittorrent-sync`**
   - **Objetivo:** Script en Node.js para PC que consulta la WebUI API de qBittorrent y actualiza automáticamente `download_status` (`downloading` / `downloaded`) en Supabase.
 
 ---
