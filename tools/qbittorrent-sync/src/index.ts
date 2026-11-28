@@ -3,6 +3,7 @@ import type { DownloadStatus, UserMovieWithDetails } from '@cineshelf/shared';
 import {
   findMatchingMovie,
   mapQbittorrentStateToDownloadStatus,
+  parseTorrentTitleAndYear,
 } from './matcher.ts';
 import { QbittorrentClient } from './qbittorrent.ts';
 
@@ -89,6 +90,12 @@ async function runSyncCycle(
   for (const torrent of torrents) {
     const matched = findMatchingMovie(torrent.name, library);
     if (!matched) {
+      if (dryRun) {
+        const parsed = parseTorrentTitleAndYear(torrent.name);
+        console.log(
+          `[SIN COINCIDENCIA] "${torrent.name}" -> detectado título="${parsed.title}", año=${parsed.year ?? 'ninguno'}`
+        );
+      }
       continue;
     }
 
@@ -102,10 +109,20 @@ async function runSyncCycle(
       matched.download_status === 'downloaded' &&
       nextStatus === 'downloading'
     ) {
+      if (dryRun) {
+        console.log(
+          `[OK] "${matched.movie.title}" ya figura como Descargada (torrent: ${torrent.name})`
+        );
+      }
       continue;
     }
 
     if (matched.download_status === nextStatus) {
+      if (dryRun) {
+        console.log(
+          `[OK] "${matched.movie.title}" (${matched.movie.release_year ?? 's/a'}) ya está en ${formatStatusLabel(nextStatus)}`
+        );
+      }
       continue;
     }
 

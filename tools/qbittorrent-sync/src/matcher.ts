@@ -79,6 +79,82 @@ export function mapQbittorrentStateToDownloadStatus(
   return 'downloading';
 }
 
+const NUMBER_WORD_MAP: Record<string, string> = {
+  one: '1',
+  two: '2',
+  three: '3',
+  four: '4',
+  five: '5',
+  six: '6',
+  seven: '7',
+  eight: '8',
+  nine: '9',
+  ten: '10',
+  ii: '2',
+  iii: '3',
+  iv: '4',
+  vi: '6',
+  vii: '7',
+  viii: '8',
+  ix: '9',
+};
+
+function normalizeTitleTokens(text: string): string[] {
+  return normalizeText(text)
+    .split(' ')
+    .filter(Boolean)
+    .map((token) => NUMBER_WORD_MAP[token] ?? token);
+}
+
+function stripLeadingArticle(tokens: string[]): string[] {
+  if (tokens.length > 1 && (tokens[0] === 'the' || tokens[0] === 'a' || tokens[0] === 'an')) {
+    return tokens.slice(1);
+  }
+  return tokens;
+}
+
+function titlesMatch(
+  torrentTitle: string,
+  candidateTitle: string,
+  hasMatchingYear: boolean
+): boolean {
+  const tTokens = normalizeTitleTokens(torrentTitle);
+  const cTokens = normalizeTitleTokens(candidateTitle);
+  if (tTokens.length === 0 || cTokens.length === 0) {
+    return false;
+  }
+
+  if (tTokens.join(' ') === cTokens.join(' ')) {
+    return true;
+  }
+
+  const tNoArticle = stripLeadingArticle(tTokens);
+  const cNoArticle = stripLeadingArticle(cTokens);
+  if (tNoArticle.join(' ') === cNoArticle.join(' ')) {
+    return true;
+  }
+
+  // When the release year already matches (±1), allow minor wording/subtitle differences
+  // if at least 75% of significant tokens overlap.
+  if (hasMatchingYear && tNoArticle.length >= 2 && cNoArticle.length >= 2) {
+    const tSet = new Set(tNoArticle);
+    const cSet = new Set(cNoArticle);
+    let intersection = 0;
+    for (const token of tSet) {
+      if (cSet.has(token)) {
+        intersection += 1;
+      }
+    }
+    const minSize = Math.min(tSet.size, cSet.size);
+    const maxSize = Math.max(tSet.size, cSet.size);
+    if (intersection >= 2 && intersection / minSize >= 0.8 && intersection / maxSize >= 0.6) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 /**
  * Finds the matching library movie for a given torrent name.
  * Compares normalized `title` and `original_title`, and validates `release_year` (±1 year)
@@ -96,30 +172,25 @@ export function findMatchingMovie(
   }
 
   for (const item of library) {
-    const normalizedTitle = normalizeText(item.movie.title);
-    const normalizedOriginalTitle = item.movie.original_title
-      ? normalizeText(item.movie.original_title)
-      : '';
+    const hasMatchingYear =
+      year !== null &&
+      item.movie.release_year !== null &&
+      Math.abs(item.movie.release_year - year) <= 1;
 
-    const titleMatches =
-      normalizedTitle === normalizedTorrentTitle ||
-      (normalizedOriginalTitle !== '' &&
-        normalizedOriginalTitle === normalizedTorrentTitle);
-
-    if (!titleMatches) {
+    if (year !== null && !hasMatchingYear) {
       continue;
     }
 
-    if (year !== null) {
-      if (
-        item.movie.release_year === null ||
-        Math.abs(item.movie.release_year - year) > 1
-      ) {
-        continue;
-      }
+    if (titlesMatch(title, item.movie.title, hasMatchingYear)) {
+      return item;
     }
 
-    return item;
+    if (
+      item.movie.original_title &&
+      titlesMatch(title, item.movie.original_title, hasMatchingYear)
+    ) {
+      return item;
+    }
   }
 
   return null;

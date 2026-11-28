@@ -212,4 +212,21 @@ describe('findMatchingMovie', () => {
     );
     assert.equal(match, null);
   });
+
+  it('empareja equivalencias de números y artículos como Four <-> 4', () => {
+    const fantasticLibrary: UserMovieWithDetails[] = [
+      createMockLibraryItem({
+        tmdb_id: 617126,
+        title: 'Los 4 Fantásticos: Primeros pasos',
+        original_title: 'The Fantastic 4: First Steps',
+        release_year: 2025,
+      }),
+    ];
+
+    const match = findMatchingMovie(
+      'The Fantastic Four First Steps 2025 WEB-DL 2160p HDR10+ DV HEVC DDP Atmos 5.1 x265-E',
+      fantasticLibrary
+    );
+    assert.equal(match?.movie.tmdb_id, 617126);
+  });
 });
