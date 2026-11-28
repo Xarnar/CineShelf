@@ -100,9 +100,9 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
 
 ## Fase 8: IA en Móvil y Listas Inteligentes
 
-- [ ] **T-20: Recomendaciones IA Seguras en Android**
+- [x] **T-20: Recomendaciones IA Seguras en Android**
   - **Objetivo:** Aceptar `Authorization: Bearer <supabase_access_token>` en `/api/recommendations` y crear pantalla de Recomendaciones en `apps/mobile` conectada a Vercel.
-- [ ] **T-21: Listas Sugeridas y Autogeneradas**
+- [x] **T-21: Listas Sugeridas y Autogeneradas**
   - **Objetivo:** Añadir sugerencias inteligentes de listas en `/lists` (por duración, puntaje, género o Gemini) creables en 1 clic.
 
 ## Fase 9: Integración Local con qBittorrent

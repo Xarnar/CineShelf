@@ -78,3 +78,6 @@ export {
   getExcludedTmdbIds,
 } from './recommendations';
 export type { TasteProfile } from './recommendations';
+
+export { buildSuggestedLists } from './lists';
+export type { SuggestedList } from './lists';

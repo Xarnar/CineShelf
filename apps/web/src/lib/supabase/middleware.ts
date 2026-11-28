@@ -51,8 +51,9 @@ export async function updateSession(request: NextRequest) {
 
   const { pathname } = request.nextUrl;
   const publicRoute = isPublicPath(pathname);
+  const isApiRoute = pathname.startsWith('/api/');
 
-  if (!user && !publicRoute) {
+  if (!user && !publicRoute && !isApiRoute) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = '/login';
     return NextResponse.redirect(loginUrl);

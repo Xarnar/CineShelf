@@ -15,7 +15,7 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/tmdb/client.test.ts src/picker/randomPicker.test.ts src/stats/dashboardStats.test.ts src/recommendations/tasteProfile.test.ts"
+    "test": "node --test src/tmdb/client.test.ts src/picker/randomPicker.test.ts src/stats/dashboardStats.test.ts src/recommendations/tasteProfile.test.ts src/lists/suggestedLists.test.ts"
   },
   "devDependencies": {
     "typescript": "^5.7.3"

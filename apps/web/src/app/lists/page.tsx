@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import type { MovieList } from '@cineshelf/shared';
+import type { MovieList, UserMovieWithDetails } from '@cineshelf/shared';
 import { ListsClient, type MovieListWithCount } from '@/components/ListsClient';
 import { createClient } from '@/lib/supabase/server';
 
@@ -19,25 +19,41 @@ export default async function ListsPage() {
     redirect('/login');
   }
 
-  const { data, error } = await supabase
-    .from('lists')
-    .select('*, list_items(count)')
-    .eq('user_id', user.id)
-    .order('updated_at', { ascending: false });
+  const [listsResult, libraryResult] = await Promise.all([
+    supabase
+      .from('lists')
+      .select('*, list_items(count)')
+      .eq('user_id', user.id)
+      .order('updated_at', { ascending: false }),
+    supabase
+      .from('user_movies')
+      .select('*, movie:movies(*)')
+      .eq('user_id', user.id)
+      .order('updated_at', { ascending: false }),
+  ]);
 
-  const lists: MovieListWithCount[] = ((data ?? []) as RawListRow[]).map(
-    ({ list_items, ...list }) => ({
-      ...list,
-      item_count: list_items?.[0]?.count ?? 0,
-    })
-  );
+  const lists: MovieListWithCount[] = (
+    (listsResult.data ?? []) as RawListRow[]
+  ).map(({ list_items, ...list }) => ({
+    ...list,
+    item_count: list_items?.[0]?.count ?? 0,
+  }));
+
+  const libraryMovies: UserMovieWithDetails[] = (
+    (libraryResult.data ?? []) as Array<
+      UserMovieWithDetails & { movie: UserMovieWithDetails['movie'] | null }
+    >
+  ).filter((entry): entry is UserMovieWithDetails => entry.movie !== null);
 
   return (
     <ListsClient
       userId={user.id}
       initialLists={lists}
+      libraryMovies={libraryMovies}
       loadError={
-        error ? 'No se pudieron cargar tus listas. Inténtalo de nuevo.' : null
+        listsResult.error
+          ? 'No se pudieron cargar tus listas. Inténtalo de nuevo.'
+          : null
       }
     />
   );

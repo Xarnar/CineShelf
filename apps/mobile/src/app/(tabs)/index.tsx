@@ -4,7 +4,7 @@ import {
   type UserMovieWithDetails,
 } from '@cineshelf/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { type Href, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -119,6 +119,22 @@ export default function DashboardScreen() {
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={22} color={colors.primaryText} />
+      </Pressable>
+
+      <Pressable
+        onPress={() => router.push('/recommendations' as Href)}
+        style={({ pressed }) => [
+          styles.aiCta,
+          pressed && styles.pressed,
+        ]}
+      >
+        <View style={styles.aiCtaLeft}>
+          <Text style={styles.aiCtaTitle}>✨ Recomendaciones IA</Text>
+          <Text style={styles.aiCtaSubtitle}>
+            Sugerencias personalizadas sin spoilers
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={20} color={colors.primaryLight} />
       </Pressable>
 
       <View style={styles.metricsGrid}>
@@ -296,6 +312,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.primaryText,
     opacity: 0.85,
+  },
+  aiCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primaryBorder,
+    borderWidth: 1,
+    borderRadius: radii.lg,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  aiCtaLeft: {
+    flex: 1,
+    gap: 2,
+  },
+  aiCtaTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.primaryLight,
+  },
+  aiCtaSubtitle: {
+    fontSize: 12,
+    color: colors.textSecondary,
   },
   metricsGrid: {
     flexDirection: 'row',

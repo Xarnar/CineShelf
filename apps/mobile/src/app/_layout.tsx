@@ -58,6 +58,13 @@ function RootNavigator() {
           title: 'Detalle de lista',
         }}
       />
+      <Stack.Screen
+        name="recommendations"
+        options={{
+          headerShown: true,
+          title: 'Recomendaciones IA',
+        }}
+      />
     </Stack>
   );
 }

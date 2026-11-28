@@ -38,8 +38,9 @@
    eas env:create --name EXPO_PUBLIC_SUPABASE_URL --value "TU_URL" --environment preview --visibility plaintext
    eas env:create --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value "TU_ANON_KEY" --environment preview --visibility plaintext
    eas env:create --name EXPO_PUBLIC_TMDB_API_KEY --value "TU_TMDB_KEY" --environment preview --visibility plaintext
+   eas env:create --name EXPO_PUBLIC_WEB_API_URL --value "https://tu-app.vercel.app" --environment preview --visibility plaintext
    ```
-   *(También puedes cargarlas desde **expo.dev → Tu Proyecto → Environment Variables** seleccionando el entorno `preview`.)*
+   *(También puedes cargarlas desde **expo.dev → Tu Proyecto → Environment Variables** seleccionando el entorno `preview`. `EXPO_PUBLIC_WEB_API_URL` es la URL pública de tu web en Vercel y permite usar las Recomendaciones IA de forma segura sin exponer `GEMINI_API_KEY` en el APK.)*
 5. Genera el APK:
    ```powershell
    eas build -p android --profile preview

@@ -2,16 +2,22 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import {
   ChevronRight,
   Film,
   ListVideo,
   Plus,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
-import type { MovieList } from '@cineshelf/shared';
+import {
+  buildSuggestedLists,
+  type MovieList,
+  type SuggestedList,
+  type UserMovieWithDetails,
+} from '@cineshelf/shared';
 import { createClient } from '@/lib/supabase/client';
 
 export interface MovieListWithCount extends MovieList {
@@ -21,6 +27,7 @@ export interface MovieListWithCount extends MovieList {
 interface ListsClientProps {
   userId: string;
   initialLists: MovieListWithCount[];
+  libraryMovies?: UserMovieWithDetails[];
   loadError?: string | null;
 }
 
@@ -29,6 +36,7 @@ const SUGGESTED_ICONS = ['🎬', '⭐', '🎃', '👻', '🍿', '❤️', '🔥'
 export function ListsClient({
   userId,
   initialLists,
+  libraryMovies = [],
   loadError,
 }: ListsClientProps) {
   const router = useRouter();
@@ -44,6 +52,23 @@ export function ListsClient({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(
     loadError ?? null
+  );
+
+  const [aiSuggestions, setAiSuggestions] = useState<SuggestedList[]>([]);
+  const [loadingAi, setLoadingAi] = useState(false);
+  const [aiMessage, setAiMessage] = useState<string | null>(null);
+  const [creatingSuggestionKey, setCreatingSuggestionKey] = useState<
+    string | null
+  >(null);
+
+  const heuristicSuggestions = useMemo(
+    () => buildSuggestedLists(libraryMovies),
+    [libraryMovies]
+  );
+
+  const allSuggestions = useMemo(
+    () => [...aiSuggestions, ...heuristicSuggestions],
+    [aiSuggestions, heuristicSuggestions]
   );
 
   async function handleCreateList(event: FormEvent<HTMLFormElement>) {
@@ -117,6 +142,99 @@ export function ListsClient({
       setErrorMessage('Ocurrió un error al eliminar la lista.');
     } finally {
       setDeletingId(null);
+    }
+  }
+
+  async function handleSuggestWithAi() {
+    setLoadingAi(true);
+    setAiMessage(null);
+    setErrorMessage(null);
+
+    try {
+      const response = await fetch('/api/lists/suggest-ai', {
+        method: 'POST',
+      });
+
+      const payload = (await response.json()) as {
+        suggestions?: SuggestedList[];
+        message?: string;
+        error?: string;
+      };
+
+      if (!response.ok) {
+        setAiMessage(
+          payload.error ?? 'No se pudieron generar sugerencias con IA.'
+        );
+        return;
+      }
+
+      const nextSuggestions = payload.suggestions ?? [];
+      setAiSuggestions(nextSuggestions);
+      setAiMessage(payload.message ?? null);
+    } catch {
+      setAiMessage('Ocurrió un error de conexión al consultar la IA.');
+    } finally {
+      setLoadingAi(false);
+    }
+  }
+
+  async function handleCreateFromSuggestion(suggestion: SuggestedList) {
+    setCreatingSuggestionKey(suggestion.key);
+    setErrorMessage(null);
+
+    try {
+      const supabase = createClient();
+      const { data: listData, error: listError } = await supabase
+        .from('lists')
+        .insert({
+          user_id: userId,
+          name: suggestion.name,
+          description: suggestion.description || null,
+          icon: suggestion.icon || null,
+        })
+        .select('*')
+        .single();
+
+      if (listError || !listData) {
+        setErrorMessage('No se pudo crear la lista sugerida. Inténtalo de nuevo.');
+        return;
+      }
+
+      const createdList = listData as MovieList;
+
+      if (suggestion.userMovieIds.length > 0) {
+        const itemsPayload = suggestion.userMovieIds.map(
+          (userMovieId, index) => ({
+            list_id: createdList.id,
+            user_movie_id: userMovieId,
+            position: index,
+          })
+        );
+
+        const { error: itemsError } = await supabase
+          .from('list_items')
+          .insert(itemsPayload);
+
+        if (itemsError) {
+          setErrorMessage(
+            'Se creó la lista, pero no se pudieron añadir todas las películas.'
+          );
+          setLists((prev) => [{ ...createdList, item_count: 0 }, ...prev]);
+          router.refresh();
+          return;
+        }
+      }
+
+      setLists((prev) => [
+        { ...createdList, item_count: suggestion.userMovieIds.length },
+        ...prev,
+      ]);
+      router.push(`/lists/${createdList.id}`);
+      router.refresh();
+    } catch {
+      setErrorMessage('Ocurrió un error al crear la lista sugerida.');
+    } finally {
+      setCreatingSuggestionKey(null);
     }
   }
 
@@ -398,6 +516,106 @@ export function ListsClient({
           })}
         </section>
       )}
+
+      {libraryMovies.length >= 2 ? (
+        <section className="space-y-4 rounded-2xl border border-zinc-800/90 bg-zinc-900/35 p-5 sm:p-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-lg font-semibold text-zinc-100">
+                Ideas de listas para tu biblioteca
+              </h2>
+              <p className="mt-0.5 text-sm text-zinc-400">
+                Colecciones automáticas basadas en tus películas guardadas o
+                generadas con inteligencia artificial.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSuggestWithAi}
+              disabled={loadingAi}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2 text-sm font-semibold text-amber-300 transition-colors hover:bg-amber-500/25 disabled:opacity-60"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>
+                {loadingAi ? 'Generando ideas...' : '✨ Sugerir con IA'}
+              </span>
+            </button>
+          </div>
+
+          {aiMessage ? (
+            <p className="rounded-xl border border-zinc-800 bg-zinc-950/70 px-3.5 py-2.5 text-xs text-zinc-300">
+              {aiMessage}
+            </p>
+          ) : null}
+
+          {allSuggestions.length === 0 ? (
+            <p className="text-sm text-zinc-400">
+              Aún no hay suficientes coincidencias para sugerencias automáticas.
+              Prueba a pulsar <strong className="text-zinc-200">✨ Sugerir con IA</strong>.
+            </p>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {allSuggestions.map((suggestion) => {
+                const isCreating = creatingSuggestionKey === suggestion.key;
+                const previewTitles = suggestion.movieTitles.slice(0, 4);
+                const remainingCount =
+                  suggestion.movieTitles.length - previewTitles.length;
+
+                return (
+                  <article
+                    key={suggestion.key}
+                    className="flex flex-col justify-between rounded-2xl border border-zinc-800/90 bg-zinc-950/70 p-4"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-lg">
+                            {suggestion.icon}
+                          </span>
+                          <h3 className="text-sm font-semibold text-zinc-100">
+                            {suggestion.name}
+                          </h3>
+                        </div>
+                        {suggestion.source === 'gemini' ? (
+                          <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+                            IA
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <p className="mt-2.5 text-xs leading-relaxed text-zinc-400">
+                        {suggestion.description}
+                      </p>
+
+                      {previewTitles.length > 0 ? (
+                        <p className="mt-2.5 text-xs text-zinc-500">
+                          {previewTitles.join(' · ')}
+                          {remainingCount > 0 ? ` · +${remainingCount} más` : ''}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleCreateFromSuggestion(suggestion)}
+                      disabled={creatingSuggestionKey !== null}
+                      className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-100 transition-colors hover:bg-amber-500 hover:text-zinc-950 disabled:opacity-50"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>
+                        {isCreating
+                          ? 'Creando lista...'
+                          : `Crear lista (${suggestion.userMovieIds.length} películas)`}
+                      </span>
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : null}
     </div>
   );
 }
