@@ -13,6 +13,7 @@ import type {
 
 export const DEFAULT_VLC_PORT = 8765;
 const STORAGE_KEY = 'cineshelf.vlc.connection.v1';
+const PREFERENCES_STORAGE_KEY = 'cineshelf.vlc.preferences.v1';
 const DEFAULT_TIMEOUT_MS = 4000;
 const HEALTH_TIMEOUT_MS = 3000;
 const PLAY_TIMEOUT_MS = 5000;
@@ -22,6 +23,14 @@ export interface VlcConnectionConfig {
   port: number;
   token: string;
 }
+
+export interface VlcPreferences {
+  autoSwitchToTv: boolean;
+}
+
+const DEFAULT_VLC_PREFERENCES: VlcPreferences = {
+  autoSwitchToTv: false,
+};
 
 export interface VlcPlayResponse {
   ok: boolean;
@@ -140,6 +149,54 @@ export async function saveVlcConfig(
 
 export async function clearVlcConfig(): Promise<void> {
   await AsyncStorage.removeItem(STORAGE_KEY);
+}
+
+export async function getVlcPreferences(): Promise<VlcPreferences> {
+  try {
+    const raw = await AsyncStorage.getItem(PREFERENCES_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_VLC_PREFERENCES };
+    const parsed = JSON.parse(raw) as Partial<VlcPreferences>;
+    if (typeof parsed !== 'object' || parsed === null) {
+      return { ...DEFAULT_VLC_PREFERENCES };
+    }
+    return {
+      autoSwitchToTv: Boolean(parsed.autoSwitchToTv),
+    };
+  } catch {
+    return { ...DEFAULT_VLC_PREFERENCES };
+  }
+}
+
+export async function saveVlcPreferences(
+  prefs: Partial<VlcPreferences>
+): Promise<VlcPreferences> {
+  const current = await getVlcPreferences();
+  const normalized: VlcPreferences = {
+    autoSwitchToTv:
+      typeof prefs.autoSwitchToTv === 'boolean'
+        ? prefs.autoSwitchToTv
+        : current.autoSwitchToTv,
+  };
+  await AsyncStorage.setItem(
+    PREFERENCES_STORAGE_KEY,
+    JSON.stringify(normalized)
+  );
+  return normalized;
+}
+
+export async function playWithDisplayPreference<T>(
+  config: VlcConnectionConfig,
+  playAction: () => Promise<T>
+): Promise<T> {
+  try {
+    const prefs = await getVlcPreferences();
+    if (prefs.autoSwitchToTv) {
+      await setDisplayMode(config, 'external');
+    }
+  } catch {
+    // Ignore display switch errors so VLC playback is never blocked
+  }
+  return playAction();
 }
 
 interface RequestOptions {
@@ -302,11 +359,13 @@ export async function playFile(
   path: string,
   fullscreen = true
 ): Promise<VlcPlayResponse> {
-  return requestJson<VlcPlayResponse>(config, '/play', {
-    method: 'POST',
-    body: { path, fullscreen },
-    timeoutMs: PLAY_TIMEOUT_MS,
-  });
+  return playWithDisplayPreference(config, () =>
+    requestJson<VlcPlayResponse>(config, '/play', {
+      method: 'POST',
+      body: { path, fullscreen },
+      timeoutMs: PLAY_TIMEOUT_MS,
+    })
+  );
 }
 
 export async function playTmdbMovie(
@@ -314,11 +373,13 @@ export async function playTmdbMovie(
   tmdbId: number,
   fullscreen = true
 ): Promise<VlcPlayResponse> {
-  return requestJson<VlcPlayResponse>(config, '/play', {
-    method: 'POST',
-    body: { tmdbId, fullscreen },
-    timeoutMs: PLAY_TIMEOUT_MS,
-  });
+  return playWithDisplayPreference(config, () =>
+    requestJson<VlcPlayResponse>(config, '/play', {
+      method: 'POST',
+      body: { tmdbId, fullscreen },
+      timeoutMs: PLAY_TIMEOUT_MS,
+    })
+  );
 }
 
 export async function sendCommand(

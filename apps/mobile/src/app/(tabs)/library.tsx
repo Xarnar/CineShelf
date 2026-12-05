@@ -28,6 +28,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRealtimeSync } from '@/hooks/useRealtimeSync';
 import { fetchUserLibrary } from '@/lib/library';
 import { colors, radii, sharedStyles, spacing } from '@/lib/theme';
+import { getLibrary, getVlcConfig, isVlcConfigReady } from '@/lib/vlcClient';
 import { useAuth } from '@/providers/AuthProvider';
 
 type StatusFilter = MovieStatus | 'all';
@@ -86,6 +87,7 @@ export default function LibraryScreen() {
   const [draftFilters, setDraftFilters] = useState<FilterDraft>(DEFAULT_FILTERS);
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pcTmdbIds, setPcTmdbIds] = useState<Set<number>>(() => new Set());
 
   const loadLibrary = useCallback(
     async (refresh = false) => {
@@ -117,10 +119,31 @@ export default function LibraryScreen() {
     [user]
   );
 
+  const loadPcLibrary = useCallback(async (isActive?: () => boolean) => {
+    try {
+      const config = await getVlcConfig();
+      if (isActive && !isActive()) return;
+      if (!isVlcConfigReady(config)) {
+        setPcTmdbIds(new Set());
+        return;
+      }
+      const matches = await getLibrary(config, { timeoutMs: 3000 });
+      if (isActive && !isActive()) return;
+      setPcTmdbIds(new Set(matches.map((match) => match.tmdbId)));
+    } catch {
+      // Fail silently when PC is offline or outside local Wi-Fi
+    }
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
+      let active = true;
       void loadLibrary(false);
-    }, [loadLibrary])
+      void loadPcLibrary(() => active);
+      return () => {
+        active = false;
+      };
+    }, [loadLibrary, loadPcLibrary])
   );
 
   useRealtimeSync({
@@ -380,6 +403,7 @@ export default function LibraryScreen() {
 
       <FlatList
         data={filteredItems}
+        extraData={pcTmdbIds}
         keyExtractor={(item) => item.id}
         numColumns={2}
         columnWrapperStyle={styles.gridRow}
@@ -387,7 +411,10 @@ export default function LibraryScreen() {
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
-            onRefresh={() => void loadLibrary(true)}
+            onRefresh={() => {
+              void loadLibrary(true);
+              void loadPcLibrary();
+            }}
             tintColor={colors.primary}
             colors={[colors.primary]}
           />
@@ -421,6 +448,7 @@ export default function LibraryScreen() {
           const posterUrl = getTmdbImageUrl(item.movie.poster_path, 'w342');
           const statusMeta = MOVIE_STATUS_LABELS[item.status];
           const downloadMeta = DOWNLOAD_STATUS_LABELS[item.download_status];
+          const isOnPc = pcTmdbIds.has(item.tmdb_id);
 
           return (
             <Pressable
@@ -438,6 +466,16 @@ export default function LibraryScreen() {
                     <Ionicons name="film-outline" size={28} color={colors.textMuted} />
                   </View>
                 )}
+                {isOnPc ? (
+                  <View style={styles.pcBadge}>
+                    <Ionicons
+                      name="tv-outline"
+                      size={11}
+                      color={colors.primaryLight}
+                    />
+                    <Text style={styles.pcBadgeText}>En PC</Text>
+                  </View>
+                ) : null}
                 {item.rating !== null ? (
                   <View style={styles.ratingBadge}>
                     <Text style={styles.ratingBadgeText}>
@@ -951,6 +989,25 @@ const styles = StyleSheet.create({
   ratingBadgeText: {
     color: colors.primaryLight,
     fontSize: 11,
+    fontWeight: '700',
+  },
+  pcBadge: {
+    position: 'absolute',
+    top: spacing.xs,
+    left: spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: 'rgba(9, 9, 11, 0.88)',
+    borderRadius: radii.sm,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+  },
+  pcBadgeText: {
+    color: colors.primaryLight,
+    fontSize: 10,
     fontWeight: '700',
   },
   cardBody: {

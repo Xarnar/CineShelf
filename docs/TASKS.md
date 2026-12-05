@@ -139,7 +139,7 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **Objetivo:** Definir `TorrentProgressItem` en `packages/shared/src/types/vlc.ts`, exponer `GET /torrents` en `tools/vlc-remote` (leyendo qBittorrent WebUI API v2 si `QBITTORRENT_URL` está configurado en `.env`, o devolviendo `{ enabled: false, torrents: [] }` si no) y mostrar en la pantalla **Remoto** de `apps/mobile` el listado de descargas activas/recientes con progreso `%` y velocidad.
   - **Archivos:** `packages/shared/src/types/vlc.ts`, `packages/shared/src/index.ts`, `tools/vlc-remote/.env.example`, `tools/vlc-remote/src/qbittorrent.ts`, `tools/vlc-remote/src/server.ts`, `apps/mobile/src/lib/vlcClient.ts`, `apps/mobile/src/app/(tabs)/remote.tsx`.
   - **DoD:** `npm run typecheck` y `npm run test` en verde.
-- [ ] **T-29: Auto-cambio a Solo TV al Reproducir + Badge "En PC" en Biblioteca (`apps/mobile`)**
+- [x] **T-29: Auto-cambio a Solo TV al Reproducir + Badge "En PC" en Biblioteca (`apps/mobile`)**
   - **Objetivo:** Añadir toggle persistente en `AsyncStorage` (*"Cambiar a Solo TV al reproducir"*) para que `playFile` / `playTmdbMovie` ejecute `setDisplayMode(config, 'external')` antes de abrir VLC cuando esté activo; y en `apps/mobile/src/app/(tabs)/library.tsx` consultar `getLibrary(config)` en segundo plano (si hay configuración LAN) para mostrar un badge discreto **"En PC"** en las películas disponibles localmente.
   - **Archivos:** `apps/mobile/src/lib/vlcClient.ts`, `apps/mobile/src/app/(tabs)/remote.tsx`, `apps/mobile/src/app/movie/[id].tsx`, `apps/mobile/src/app/(tabs)/library.tsx`.
   - **DoD:** `npm run typecheck --workspace=@cineshelf/mobile` en verde.

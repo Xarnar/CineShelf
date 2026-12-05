@@ -23,6 +23,7 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -37,6 +38,7 @@ import {
   getStatus,
   getTorrents,
   getVlcConfig,
+  getVlcPreferences,
   isVlcConfigReady,
   listFiles,
   normalizeHost,
@@ -44,6 +46,7 @@ import {
   playFile,
   playTmdbMovie,
   saveVlcConfig,
+  saveVlcPreferences,
   sendCommand,
   sendPowerAction,
   setDisplayMode,
@@ -322,6 +325,7 @@ export default function RemoteScreen() {
   const [portInput, setPortInput] = useState(String(DEFAULT_VLC_PORT));
   const [tokenInput, setTokenInput] = useState('');
   const [showToken, setShowToken] = useState(false);
+  const [autoSwitchToTv, setAutoSwitchToTv] = useState(false);
   const [isTestingConnection, setIsTestingConnection] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
 
@@ -396,12 +400,16 @@ export default function RemoteScreen() {
     };
   }, []);
 
-  // Load saved connection config on mount
+  // Load saved connection config and preferences on mount
   useEffect(() => {
     let mounted = true;
     void (async () => {
-      const saved = await getVlcConfig();
+      const [saved, prefs] = await Promise.all([
+        getVlcConfig(),
+        getVlcPreferences(),
+      ]);
       if (!mounted) return;
+      setAutoSwitchToTv(prefs.autoSwitchToTv);
       if (saved) {
         setConfig(saved);
         setHostInput(saved.host);
@@ -765,6 +773,15 @@ export default function RemoteScreen() {
       clearInterval(interval);
     };
   }, [activeSection, config, isFocused, loadTorrents, showSettings]);
+
+  const handleToggleAutoSwitchToTv = useCallback(async (nextValue: boolean) => {
+    setAutoSwitchToTv(nextValue);
+    try {
+      await saveVlcPreferences({ autoSwitchToTv: nextValue });
+    } catch {
+      // Keep UI responsive even if AsyncStorage write fails
+    }
+  }, []);
 
   const handleSaveAndTest = useCallback(async () => {
     const cleanHost = normalizeHost(hostInput);
@@ -1209,6 +1226,28 @@ export default function RemoteScreen() {
                   />
                 </Pressable>
               </View>
+            </View>
+
+            <View style={styles.preferenceRow}>
+              <View style={styles.preferenceTextWrap}>
+                <Text style={styles.preferenceTitle}>
+                  Cambiar a Solo TV (HDMI) al reproducir
+                </Text>
+                <Text style={styles.preferenceSubtitle}>
+                  Activa automáticamente la pantalla externa antes de abrir VLC.
+                </Text>
+              </View>
+              <Switch
+                value={autoSwitchToTv}
+                onValueChange={(value) => void handleToggleAutoSwitchToTv(value)}
+                trackColor={{
+                  false: colors.surfaceElevated,
+                  true: colors.primaryBorder,
+                }}
+                thumbColor={
+                  autoSwitchToTv ? colors.primary : colors.textSecondary
+                }
+              />
             </View>
 
             {settingsError ? (
@@ -2968,6 +3007,33 @@ const styles = StyleSheet.create({
     width: 44,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  preferenceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    marginBottom: spacing.md,
+  },
+  preferenceTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  preferenceTitle: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  preferenceSubtitle: {
+    color: colors.textMuted,
+    fontSize: 11,
+    lineHeight: 16,
   },
   inlineErrorBox: {
     flexDirection: 'row',
