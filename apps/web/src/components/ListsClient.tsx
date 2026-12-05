@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ChevronRight,
   Film,
@@ -18,6 +18,7 @@ import {
   type SuggestedList,
   type UserMovieWithDetails,
 } from '@cineshelf/shared';
+import { useRealtimeSync } from '@/hooks/useRealtimeSync';
 import { createClient } from '@/lib/supabase/client';
 
 export interface MovieListWithCount extends MovieList {
@@ -41,6 +42,16 @@ export function ListsClient({
 }: ListsClientProps) {
   const router = useRouter();
   const [lists, setLists] = useState<MovieListWithCount[]>(initialLists);
+
+  useEffect(() => {
+    setLists(initialLists);
+  }, [initialLists]);
+
+  useRealtimeSync({
+    userId,
+    tables: ['user_movies', 'lists'],
+    onSync: () => router.refresh(),
+  });
   const [showCreateForm, setShowCreateForm] = useState(false);
 
   const [name, setName] = useState('');

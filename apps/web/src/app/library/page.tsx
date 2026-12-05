@@ -44,6 +44,7 @@ export default async function LibraryPage({ searchParams }: LibraryPageProps) {
 
   return (
     <LibraryClient
+      userId={user.id}
       initialItems={items}
       initialStatus={initialStatus}
       initialDownloadStatus={initialDownloadStatus}

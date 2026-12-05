@@ -24,8 +24,10 @@ import {
   type MovieStatus,
   type UserMovieWithDetails,
 } from '@cineshelf/shared';
+import { useRealtimeSync } from '@/hooks/useRealtimeSync';
 
 interface LibraryClientProps {
+  userId: string;
   initialItems: UserMovieWithDetails[];
   initialStatus?: 'all' | MovieStatus;
   initialDownloadStatus?: 'all' | DownloadStatus;
@@ -90,12 +92,19 @@ function RatingStars({ rating }: { rating: number }) {
 }
 
 export function LibraryClient({
+  userId,
   initialItems,
   initialStatus = 'all',
   initialDownloadStatus = 'all',
   loadError,
 }: LibraryClientProps) {
   const router = useRouter();
+
+  useRealtimeSync({
+    userId,
+    tables: ['user_movies'],
+    onSync: () => router.refresh(),
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | MovieStatus>(initialStatus);
   const [genreFilter, setGenreFilter] = useState<string>('all');

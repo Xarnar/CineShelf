@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { ConfirmModal } from '@/components/ConfirmModal';
+import { useRealtimeSync } from '@/hooks/useRealtimeSync';
 import { supabase } from '@/lib/supabase';
 import { colors, radii, sharedStyles, spacing } from '@/lib/theme';
 import { useAuth } from '@/providers/AuthProvider';
@@ -102,6 +103,13 @@ export default function ListsScreen() {
       void loadLists(false);
     }, [loadLists])
   );
+
+  useRealtimeSync({
+    tables: ['user_movies', 'lists'],
+    onSync: () => {
+      void loadLists(false);
+    },
+  });
 
   const handleCreateList = useCallback(async () => {
     if (!user) return;

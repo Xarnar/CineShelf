@@ -16,6 +16,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useRealtimeSync } from '@/hooks/useRealtimeSync';
 import { fetchUserLibrary, formatRuntime } from '@/lib/library';
 import { colors, radii, sharedStyles, spacing } from '@/lib/theme';
 import { useAuth } from '@/providers/AuthProvider';
@@ -63,6 +64,13 @@ export default function DashboardScreen() {
       void loadData(false);
     }, [loadData])
   );
+
+  useRealtimeSync({
+    tables: ['user_movies'],
+    onSync: () => {
+      void loadData(false);
+    },
+  });
 
   const stats = useMemo(() => computeDashboardStats(items), [items]);
 

@@ -2,7 +2,8 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -19,9 +20,11 @@ import {
   type DownloadStatus,
   type UserMovieWithDetails,
 } from '@cineshelf/shared';
+import { useRealtimeSync } from '@/hooks/useRealtimeSync';
 import { createClient } from '@/lib/supabase/client';
 
 interface DownloadsClientProps {
+  userId: string;
   initialItems: UserMovieWithDetails[];
   loadError?: string | null;
 }
@@ -49,10 +52,22 @@ const DOWNLOAD_BADGE_CLASSES: Record<DownloadStatus, string> = {
 };
 
 export function DownloadsClient({
+  userId,
   initialItems,
   loadError,
 }: DownloadsClientProps) {
+  const router = useRouter();
   const [items, setItems] = useState<UserMovieWithDetails[]>(initialItems);
+
+  useEffect(() => {
+    setItems(initialItems);
+  }, [initialItems]);
+
+  useRealtimeSync({
+    userId,
+    tables: ['user_movies'],
+    onSync: () => router.refresh(),
+  });
   const [statusFilter, setStatusFilter] = useState<'all' | DownloadStatus>(
     'to_download'
   );

@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -25,6 +25,7 @@ import {
   type MovieStatus,
   type UserMovieWithDetails,
 } from '@cineshelf/shared';
+import { useRealtimeSync } from '@/hooks/useRealtimeSync';
 import { createClient } from '@/lib/supabase/client';
 
 export interface ListItemWithDetails extends ListItem {
@@ -32,6 +33,7 @@ export interface ListItemWithDetails extends ListItem {
 }
 
 interface ListDetailClientProps {
+  userId: string;
   initialList: MovieList;
   initialItems: ListItemWithDetails[];
   libraryMovies: UserMovieWithDetails[];
@@ -47,6 +49,7 @@ const STATUS_BADGE_CLASSES: Record<MovieStatus, string> = {
 };
 
 export function ListDetailClient({
+  userId,
   initialList,
   initialItems,
   libraryMovies,
@@ -55,6 +58,20 @@ export function ListDetailClient({
   const router = useRouter();
   const [list, setList] = useState<MovieList>(initialList);
   const [items, setItems] = useState<ListItemWithDetails[]>(initialItems);
+
+  useEffect(() => {
+    setList(initialList);
+  }, [initialList]);
+
+  useEffect(() => {
+    setItems(initialItems);
+  }, [initialItems]);
+
+  useRealtimeSync({
+    userId,
+    tables: ['user_movies', 'lists'],
+    onSync: () => router.refresh(),
+  });
 
   // Edit list metadata state
   const [isEditing, setIsEditing] = useState(false);

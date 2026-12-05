@@ -20,6 +20,7 @@ import {
   View,
 } from 'react-native';
 import { ConfirmModal } from '@/components/ConfirmModal';
+import { useRealtimeSync } from '@/hooks/useRealtimeSync';
 import { fetchUserLibrary } from '@/lib/library';
 import { supabase } from '@/lib/supabase';
 import { colors, radii, sharedStyles, spacing } from '@/lib/theme';
@@ -50,13 +51,15 @@ export default function ListDetailScreen() {
     message: string;
   } | null>(null);
 
-  const loadListDetail = useCallback(async () => {
+  const loadListDetail = useCallback(async (silent = false) => {
     if (!user || !id) {
       setIsLoading(false);
       return;
     }
 
-    setIsLoading(true);
+    if (!silent) {
+      setIsLoading(true);
+    }
     setError(null);
 
     try {
@@ -117,6 +120,13 @@ export default function ListDetailScreen() {
   useEffect(() => {
     void loadListDetail();
   }, [loadListDetail]);
+
+  useRealtimeSync({
+    tables: ['user_movies', 'lists'],
+    onSync: () => {
+      void loadListDetail(true);
+    },
+  });
 
   const openAddModal = useCallback(async () => {
     if (!user) return;

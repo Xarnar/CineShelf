@@ -129,9 +129,28 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **Archivos:** `apps/mobile/src/app/movie/[id].tsx`, `apps/mobile/src/app/(tabs)/remote.tsx`.
   - **DoD:** `npm run typecheck --workspace=@cineshelf/mobile` en verde y flujo directo ficha → VLC → registro en biblioteca/historial.
 
+## Fase 11: Sincronización en Vivo y Pulido Pre-Despliegue
+
+- [x] **T-27: Sincronización en Vivo con Supabase Realtime (`apps/web` + `apps/mobile`)**
+  - **Objetivo:** Crear migración aditiva `supabase/migrations/0003_realtime_publication.sql` para asegurar que `user_movies` y `lists` estén en `supabase_realtime`, e implementar hooks de suscripción `postgres_changes` (filtrados por `user_id` y con debounce ~300ms) en `apps/web` y `apps/mobile` para refrescar Dashboard, Biblioteca, Listas e Historial/Descargas automáticamente sin recargar.
+  - **Archivos:** `supabase/migrations/0003_realtime_publication.sql`, `apps/web/src/hooks/useRealtimeSync.ts`, `apps/mobile/src/hooks/useRealtimeSync.ts`, pantallas principales de ambas apps.
+  - **DoD:** `npm run typecheck` y `npm run test` en verde, con limpieza de canales al desmontar.
+- [ ] **T-28: Progreso de Descargas de qBittorrent en Móvil (`packages/shared` + `tools/vlc-remote` + `apps/mobile`)**
+  - **Objetivo:** Definir `TorrentProgressItem` en `packages/shared/src/types/vlc.ts`, exponer `GET /torrents` en `tools/vlc-remote` (leyendo qBittorrent WebUI API v2 si `QBITTORRENT_URL` está configurado en `.env`, o devolviendo `{ enabled: false, torrents: [] }` si no) y mostrar en la pantalla **Remoto** de `apps/mobile` el listado de descargas activas/recientes con progreso `%` y velocidad.
+  - **Archivos:** `packages/shared/src/types/vlc.ts`, `packages/shared/src/index.ts`, `tools/vlc-remote/.env.example`, `tools/vlc-remote/src/qbittorrent.ts`, `tools/vlc-remote/src/server.ts`, `apps/mobile/src/lib/vlcClient.ts`, `apps/mobile/src/app/(tabs)/remote.tsx`.
+  - **DoD:** `npm run typecheck` y `npm run test` en verde.
+- [ ] **T-29: Auto-cambio a Solo TV al Reproducir + Badge "En PC" en Biblioteca (`apps/mobile`)**
+  - **Objetivo:** Añadir toggle persistente en `AsyncStorage` (*"Cambiar a Solo TV al reproducir"*) para que `playFile` / `playTmdbMovie` ejecute `setDisplayMode(config, 'external')` antes de abrir VLC cuando esté activo; y en `apps/mobile/src/app/(tabs)/library.tsx` consultar `getLibrary(config)` en segundo plano (si hay configuración LAN) para mostrar un badge discreto **"En PC"** en las películas disponibles localmente.
+  - **Archivos:** `apps/mobile/src/lib/vlcClient.ts`, `apps/mobile/src/app/(tabs)/remote.tsx`, `apps/mobile/src/app/movie/[id].tsx`, `apps/mobile/src/app/(tabs)/library.tsx`.
+  - **DoD:** `npm run typecheck --workspace=@cineshelf/mobile` en verde.
+- [ ] **T-30: Actualización de Documentación Pre-Despliegue (`AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/DEPLOY.md`)**
+  - **Objetivo:** Documentar `tools/vlc-remote`, el control remoto LAN, Realtime (`0003_realtime_publication.sql`) y el estado completo de Fases 0–11 en `AGENTS.md`, `docs/ARCHITECTURE.md` y `docs/DEPLOY.md`.
+  - **Archivos:** `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/DEPLOY.md`, `docs/TASKS.md`.
+  - **DoD:** Documentación alineada con el proyecto y `npm run typecheck` + `npm run test` en verde.
+
 ---
 
 ## Mejoras Futuras / Post-MVP (Ideas del usuario)
 
 - [x] **UX de `🎲 ¿Qué veo hoy?`:** Mejorar la visualización del sorteo para que las películas no aparezcan simplemente una tras otra en el mismo espacio (ej. carrusel/ruleta horizontal, tarjetas deslizantes o revelación más cinematográfica).
-- [ ] **Sincronización en vivo (Supabase Realtime):** Suscripción `postgres_changes` sobre `user_movies` y `lists` para que los cambios hechos en un dispositivo se reflejen automáticamente en el otro sin recargar.
+- [x] **Sincronización en vivo (Supabase Realtime):** Suscripción `postgres_changes` sobre `user_movies` y `lists` para que los cambios hechos en un dispositivo se reflejen automáticamente en el otro sin recargar.

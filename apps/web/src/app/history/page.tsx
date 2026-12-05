@@ -31,6 +31,7 @@ export default async function HistoryPage() {
 
   return (
     <HistoryClient
+      userId={user.id}
       initialEntries={entries}
       loadError={
         error ? 'No se pudo cargar tu historial. Inténtalo de nuevo.' : null

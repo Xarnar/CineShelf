@@ -29,6 +29,7 @@ export default async function DownloadsPage() {
 
   return (
     <DownloadsClient
+      userId={user.id}
       initialItems={items}
       loadError={
         error ? 'No se pudo cargar tu cola de descargas. Inténtalo de nuevo.' : null

@@ -25,6 +25,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRealtimeSync } from '@/hooks/useRealtimeSync';
 import { fetchUserLibrary } from '@/lib/library';
 import { colors, radii, sharedStyles, spacing } from '@/lib/theme';
 import { useAuth } from '@/providers/AuthProvider';
@@ -121,6 +122,13 @@ export default function LibraryScreen() {
       void loadLibrary(false);
     }, [loadLibrary])
   );
+
+  useRealtimeSync({
+    tables: ['user_movies'],
+    onSync: () => {
+      void loadLibrary(false);
+    },
+  });
 
   const availableGenres = useMemo(() => extractAvailableGenres(items), [items]);
 

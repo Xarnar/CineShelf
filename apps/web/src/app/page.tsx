@@ -22,6 +22,7 @@ import {
   getTmdbImageUrl,
   type UserMovieWithDetails,
 } from '@cineshelf/shared';
+import { RealtimeRefresh } from '@/components/RealtimeRefresh';
 import { createClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
@@ -101,6 +102,7 @@ export default async function DashboardPage() {
 
   return (
     <div className="space-y-8 py-2">
+      <RealtimeRefresh userId={user.id} />
       {/* Cabecera y métricas principales */}
       <section className="rounded-2xl border border-zinc-800/80 bg-gradient-to-br from-zinc-900/90 via-zinc-900/60 to-zinc-950 p-6 sm:p-8">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

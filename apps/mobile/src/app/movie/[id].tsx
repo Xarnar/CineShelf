@@ -29,6 +29,7 @@ import {
   View,
 } from 'react-native';
 import { ConfirmModal } from '@/components/ConfirmModal';
+import { useRealtimeSync } from '@/hooks/useRealtimeSync';
 import { formatRuntime } from '@/lib/library';
 import { supabase } from '@/lib/supabase';
 import { colors, radii, sharedStyles, spacing } from '@/lib/theme';
@@ -93,14 +94,16 @@ export default function MovieDetailScreen() {
     useState<DownloadStatus>('not_requested');
   const [notes, setNotes] = useState('');
 
-  const loadMovie = useCallback(async () => {
+  const loadMovie = useCallback(async (silent = false) => {
     if (!user || !Number.isFinite(tmdbId)) {
       setIsLoading(false);
       setError('Película no válida.');
       return;
     }
 
-    setIsLoading(true);
+    if (!silent) {
+      setIsLoading(true);
+    }
     setError(null);
 
     try {
@@ -162,6 +165,14 @@ export default function MovieDetailScreen() {
       setIsLoading(false);
     }
   }, [user, tmdbId]);
+
+  useRealtimeSync({
+    tables: ['user_movies'],
+    enabled: Number.isFinite(tmdbId) && !isSaving && !isAdding && !isRewatching,
+    onSync: () => {
+      void loadMovie(true);
+    },
+  });
 
   const handleAddToLibrary = useCallback(async () => {
     if (!user || !previewMovie || isAdding) return;

@@ -78,6 +78,7 @@ export default async function ListDetailPage({ params }: ListDetailPageProps) {
 
   return (
     <ListDetailClient
+      userId={user.id}
       initialList={listData as MovieList}
       initialItems={items}
       libraryMovies={libraryMovies}

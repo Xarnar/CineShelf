@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import {
   Ban,
@@ -22,12 +23,14 @@ import {
   type WatchEventType,
   type WatchHistoryEntry,
 } from '@cineshelf/shared';
+import { useRealtimeSync } from '@/hooks/useRealtimeSync';
 
 export interface WatchHistoryWithMovie extends WatchHistoryEntry {
   movie: Movie;
 }
 
 interface HistoryClientProps {
+  userId: string;
   initialEntries: WatchHistoryWithMovie[];
   loadError?: string | null;
 }
@@ -58,11 +61,19 @@ function formatDisplayDate(isoString: string): string {
 }
 
 export function HistoryClient({
+  userId,
   initialEntries,
   loadError,
 }: HistoryClientProps) {
+  const router = useRouter();
   const [eventFilter, setEventFilter] = useState<'all' | WatchEventType>('all');
   const [searchQuery, setSearchQuery] = useState('');
+
+  useRealtimeSync({
+    userId,
+    tables: ['user_movies'],
+    onSync: () => router.refresh(),
+  });
 
   const summary = useMemo(() => {
     let watched = 0;
