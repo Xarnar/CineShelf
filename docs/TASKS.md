@@ -120,7 +120,7 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **Objetivo:** Crear el workspace `@cineshelf/vlc-remote` en `tools/vlc-remote/` (con `.env.example`, `iniciar-remote.bat`, `iniciar-oculto.vbs` y `README.md`) que escanee `MEDIA_DIRS`, empareje archivos con la biblioteca de CineShelf en Supabase, lance `vlc.exe` en pantalla completa con interfaz HTTP (puerto `8081` por defecto) y exponga una API LAN protegida con token (`X-Remote-Token`) para reproducción, volumen/mute, pistas de audio/subtítulos (`.srt`/`.ass` y delay), cambio de pantalla HDMI (`displayswitch.exe`) y suspensión/apagado de PC.
   - **Archivos:** `tools/vlc-remote/*`, `package-lock.json`.
   - **DoD:** API LAN funcional controlando VLC en Windows, `npm run typecheck` y tests del workspace en verde.
-- [ ] **T-25: Pantalla de Control Remoto en `apps/mobile`**
+- [x] **T-25: Pantalla de Control Remoto en `apps/mobile`**
   - **Objetivo:** Habilitar tráfico HTTP local en Android (`usesCleartextTraffic` en `apps/mobile/app.json`) y crear la tab/pantalla **Remoto** con configuración de conexión PC (`AsyncStorage`), selector de películas emparejadas y explorador de carpetas, mando en vivo (progreso, play/pausa, stop, `±10s`/`±30s`, fullscreen, velocidad, volumen/mute, pistas de audio, subtítulos/externos/delay) y panel PC/TV (HDMI `Solo TV` / `Extender` / `Solo PC` y `Suspender` / `Apagar PC` con `ConfirmModal`).
   - **Archivos:** `apps/mobile/app.json`, `apps/mobile/src/app/(tabs)/_layout.tsx`, `apps/mobile/src/app/(tabs)/remote.tsx`, `apps/mobile/src/lib/vlcClient.ts`.
   - **DoD:** `npm run typecheck --workspace=@cineshelf/mobile` en verde y flujo completo operativo en LAN.

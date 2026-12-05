@@ -100,6 +100,16 @@ export default function TabsLayout() {
           ),
         }}
       />
+      <Tabs.Screen
+        name="remote"
+        options={{
+          title: 'Remoto',
+          tabBarLabel: 'Remoto',
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="tv-outline" size={size} color={String(color)} />
+          ),
+        }}
+      />
     </Tabs>
   );
 }
