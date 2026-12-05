@@ -131,7 +131,8 @@ export default function LibraryScreen() {
       if (isActive && !isActive()) return;
       setPcTmdbIds(new Set(matches.map((match) => match.tmdbId)));
     } catch {
-      // Fail silently when PC is offline or outside local Wi-Fi
+      if (isActive && !isActive()) return;
+      setPcTmdbIds(new Set());
     }
   }, []);
 

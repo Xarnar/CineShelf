@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildVlcForegroundScript,
+  encodePowerShellCommand,
   buildDisconnectedVlcStatus,
   normalizeVlcVolume,
   parseVlcStatus,
@@ -157,4 +159,56 @@ test('buildDisconnectedVlcStatus returns stopped status with vlcRunning=false', 
   assert.equal(status.state, 'stopped');
   assert.deepEqual(status.audioTracks, []);
   assert.deepEqual(status.subtitleTracks, []);
+});
+
+test('parseVlcStatus recognizes localized Spanish stream categories (Emisión X, Sonido, Subtítulo)', () => {
+  const status = parseVlcStatus({
+    state: 'playing',
+    information: {
+      category: {
+        'Emisión 0': {
+          Tipo: 'Video',
+        },
+        'Emisión 1': {
+          Tipo: 'Sonido',
+          Idioma: 'Inglés',
+          Descripción: 'DTS-HD Master Audio.5.1',
+        },
+        'Emisión 3': {
+          Tipo: 'Subtítulo',
+          Idioma: 'Inglés',
+          Descripción: 'Universal Studios USA UHD Blu-ray',
+        },
+        'Emisión 4': {
+          Tipo: 'Subtítulo',
+          Idioma: 'Español',
+        },
+      },
+    },
+  });
+
+  assert.equal(status.audioTracks.length, 1);
+  assert.equal(status.audioTracks[0]?.id, 1);
+  assert.equal(status.subtitleTracks.length, 2);
+  assert.equal(status.subtitleTracks[0]?.id, 3);
+  assert.equal(status.subtitleTracks[1]?.id, 4);
+});
+
+test('buildVlcForegroundScript targets the spawned VLC pid and verifies the foreground window', () => {
+  const script = buildVlcForegroundScript(4321);
+  assert.match(script, /\$targetPid = 4321\n/);
+  assert.match(script, /SetForegroundWindow/);
+  assert.match(script, /AttachThreadInput/);
+  assert.match(script, /SendInput/);
+  assert.match(script, /Foreground\(\) -eq \$vlc\.MainWindowHandle/);
+
+  assert.match(buildVlcForegroundScript(), /\$targetPid = 0\n/);
+  assert.match(buildVlcForegroundScript(-5), /\$targetPid = 0\n/);
+});
+
+test('encodePowerShellCommand produces UTF-16LE base64 for -EncodedCommand', () => {
+  const script = 'Write-Output "Emisión \\"1\\""';
+  const encoded = encodePowerShellCommand(script);
+  assert.equal(Buffer.from(encoded, 'base64').toString('utf16le'), script);
+  assert.match(encoded, /^[A-Za-z0-9+/]+=*$/);
 });

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type {
+  DownloadStatus,
   LocalDirectoryEntry,
   LocalDirectoryListing,
   LocalMediaFile,
@@ -451,6 +452,46 @@ export class MediaLibraryService {
       }
     }
     return this.cachedLibrary;
+  }
+
+  hasSupabaseAuth(): boolean {
+    return Boolean(this.supabase && this.userId);
+  }
+
+  async refreshSupabaseLibrary(): Promise<UserMovieWithDetails[]> {
+    if (!this.supabase || !this.userId) {
+      return [];
+    }
+    this.cachedLibrary = await this.fetchSupabaseLibrary();
+    return this.cachedLibrary;
+  }
+
+  async updateMovieDownloadStatus(
+    userMovieId: string,
+    downloadStatus: DownloadStatus
+  ): Promise<void> {
+    if (!this.supabase || !this.userId) {
+      return;
+    }
+
+    const { error } = await this.supabase
+      .from('user_movies')
+      .update({ download_status: downloadStatus })
+      .eq('id', userMovieId)
+      .eq('user_id', this.userId);
+
+    if (error) {
+      throw new Error(
+        `Error al actualizar estado de descarga en Supabase: ${error.message}`
+      );
+    }
+
+    this.cachedLibrary = this.cachedLibrary.map((entry) =>
+      entry.id === userMovieId
+        ? { ...entry, download_status: downloadStatus }
+        : entry
+    );
+    this.lastRefreshedAt = 0;
   }
 
   async findMatchedTmdbIdForFilename(

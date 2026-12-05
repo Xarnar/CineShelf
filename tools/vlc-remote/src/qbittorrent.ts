@@ -1,4 +1,6 @@
-import type { TorrentProgressItem } from '@cineshelf/shared';
+import type { DownloadStatus, TorrentProgressItem } from '@cineshelf/shared';
+import { findMatchingMovie } from '@cineshelf/shared/media/matcher';
+import type { MediaLibraryService } from './media.ts';
 
 export interface QbittorrentTorrent {
   hash: string;
@@ -234,4 +236,91 @@ export class QbittorrentClient {
       signal: AbortSignal.timeout(this.timeoutMs),
     });
   }
+}
+
+const QBITTORRENT_COMPLETED_STATES = new Set([
+  'uploading',
+  'stalledup',
+  'queuedup',
+  'pausedup',
+  'forcedup',
+  'checkingup',
+]);
+
+export function mapQbittorrentStateToDownloadStatus(
+  torrent: Pick<QbittorrentTorrent, 'state' | 'progress'>
+): DownloadStatus {
+  const normalized = torrent.state.trim().toLowerCase();
+  if (torrent.progress >= 0.999 || QBITTORRENT_COMPLETED_STATES.has(normalized)) {
+    return 'downloaded';
+  }
+  return 'downloading';
+}
+
+/**
+ * Syncs qBittorrent torrent states (`downloading` / `downloaded`) to CineShelf's
+ * `user_movies.download_status` in Supabase without downgrading already downloaded items.
+ */
+export async function syncQbittorrentToSupabase(
+  qbClient: QbittorrentClient,
+  mediaService: MediaLibraryService
+): Promise<number> {
+  if (!mediaService.hasSupabaseAuth()) {
+    return 0;
+  }
+
+  const [torrents, library] = await Promise.all([
+    qbClient.getTorrents(),
+    mediaService.refreshSupabaseLibrary(),
+  ]);
+
+  if (library.length === 0 || torrents.length === 0) {
+    return 0;
+  }
+
+  const targetByMovieId = new Map<
+    string,
+    { title: string; current: DownloadStatus; next: DownloadStatus }
+  >();
+
+  for (const torrent of torrents) {
+    const matched = findMatchingMovie(torrent.name, library);
+    if (!matched) {
+      continue;
+    }
+
+    const nextStatus = mapQbittorrentStateToDownloadStatus(torrent);
+    const existing = targetByMovieId.get(matched.id);
+
+    if (existing) {
+      if (nextStatus === 'downloaded') {
+        existing.next = 'downloaded';
+      }
+      continue;
+    }
+
+    targetByMovieId.set(matched.id, {
+      title: matched.movie.title,
+      current: matched.download_status,
+      next: nextStatus,
+    });
+  }
+
+  let updatedCount = 0;
+  for (const [userMovieId, change] of targetByMovieId.entries()) {
+    if (change.current === 'downloaded' && change.next === 'downloading') {
+      continue;
+    }
+    if (change.current === change.next) {
+      continue;
+    }
+
+    await mediaService.updateMovieDownloadStatus(userMovieId, change.next);
+    updatedCount += 1;
+    console.log(
+      `[qBittorrent Sync] "${change.title}": ${change.current} -> ${change.next}`
+    );
+  }
+
+  return updatedCount;
 }

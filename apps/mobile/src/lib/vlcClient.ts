@@ -16,7 +16,7 @@ const STORAGE_KEY = 'cineshelf.vlc.connection.v1';
 const PREFERENCES_STORAGE_KEY = 'cineshelf.vlc.preferences.v1';
 const DEFAULT_TIMEOUT_MS = 4000;
 const HEALTH_TIMEOUT_MS = 3000;
-const PLAY_TIMEOUT_MS = 5000;
+const PLAY_TIMEOUT_MS = 12000;
 
 export interface VlcConnectionConfig {
   host: string;
@@ -249,7 +249,10 @@ async function requestJson<T>(
       signal: controller.signal,
     });
   } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
+    if (
+      controller.signal.aborted ||
+      (err instanceof Error && err.name === 'AbortError')
+    ) {
       throw new VlcClientError(
         'Tiempo de espera agotado al conectar con el PC.',
         'TIMEOUT'

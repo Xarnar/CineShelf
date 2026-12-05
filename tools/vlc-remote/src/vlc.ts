@@ -39,7 +39,7 @@ export interface ParseVlcStatusOptions {
   selectedSubtitleTrackId?: number | null;
 }
 
-const STREAM_KEY_PATTERN = /^Stream\s+(\d+)$/i;
+const STREAM_KEY_PATTERN = /(\d+)\s*$/;
 
 function getStringField(
   record: Record<string, unknown> | undefined,
@@ -107,9 +107,16 @@ function buildTrackName(
   streamInfo: Record<string, unknown>,
   language: string | null
 ): string {
-  const description = getStringField(streamInfo, 'Description');
-  const codec = getStringField(streamInfo, 'Codec');
-  const channels = getStringField(streamInfo, 'Channels');
+  const description =
+    getStringField(streamInfo, 'Description') ??
+    getStringField(streamInfo, 'Descripción') ??
+    getStringField(streamInfo, 'Descripcion');
+  const codec =
+    getStringField(streamInfo, 'Codec') ??
+    getStringField(streamInfo, 'Códec');
+  const channels =
+    getStringField(streamInfo, 'Channels') ??
+    getStringField(streamInfo, 'Canales');
 
   const parts: string[] = [];
   if (language) {
@@ -202,8 +209,12 @@ export function parseVlcStatus(
   const subtitleTracks: VlcTrack[] = [];
 
   for (const [key, streamObj] of Object.entries(categories)) {
+    if (!streamObj || typeof streamObj !== 'object' || key.toLowerCase() === 'meta') {
+      continue;
+    }
+
     const match = STREAM_KEY_PATTERN.exec(key);
-    if (!match || !streamObj || typeof streamObj !== 'object') {
+    if (!match) {
       continue;
     }
 
@@ -212,9 +223,17 @@ export function parseVlcStatus(
       continue;
     }
 
-    const typeValue = getStringField(streamObj, 'Type')?.toLowerCase();
-    if (typeValue === 'audio') {
-      const language = getStringField(streamObj, 'Language');
+    const rawType =
+      getStringField(streamObj, 'Type') ?? getStringField(streamObj, 'Tipo');
+    const typeValue = rawType
+      ? rawType
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+      : undefined;
+    if (typeValue === 'audio' || typeValue === 'sonido') {
+      const language =
+        getStringField(streamObj, 'Language') ?? getStringField(streamObj, 'Idioma');
       audioTracks.push({
         id: streamId,
         name: buildTrackName(streamId, 'audio', streamObj, language),
@@ -226,8 +245,12 @@ export function parseVlcStatus(
           raw.audio_track
         ),
       });
-    } else if (typeValue === 'subtitle') {
-      const language = getStringField(streamObj, 'Language');
+    } else if (
+      typeValue !== undefined &&
+      (typeValue.startsWith('subtit') || typeValue === 'spu')
+    ) {
+      const language =
+        getStringField(streamObj, 'Language') ?? getStringField(streamObj, 'Idioma');
       subtitleTracks.push({
         id: streamId,
         name: buildTrackName(streamId, 'subtitle', streamObj, language),
@@ -270,6 +293,180 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * PowerShell script that brings VLC's main window to the foreground on Windows.
+ *
+ * Why this is needed: Windows' foreground lock only lets a process call
+ * SetForegroundWindow() if it (or its parent) owns the foreground or received the
+ * last input event. vlc-remote runs hidden in the background (iniciar-oculto.vbs),
+ * so VLC is created without activation rights and opens behind other windows.
+ *
+ * The script (1) injects an empty SendInput() event so this helper becomes the
+ * "last input" process, (2) attaches its input queue to the current foreground
+ * thread, (3) raises + activates VLC, falling back to the Alt-key trick, and
+ * (4) verifies GetForegroundWindow() === VLC MainWindowHandle, retrying if needed.
+ * It prints `VLC_FOCUS_OK ...` or `VLC_FOCUS_FAIL ...` on stdout.
+ *
+ * It is passed via -EncodedCommand (UTF-16LE base64) so no argument quoting can
+ * corrupt it (the previous inline -Command version failed to parse Add-Type).
+ */
+export function buildVlcForegroundScript(targetPid?: number | null): string {
+  const pid =
+    typeof targetPid === 'number' && Number.isInteger(targetPid) && targetPid > 0
+      ? targetPid
+      : 0;
+
+  return `$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$targetPid = ${pid}
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class CineShelfVlcFocus {
+  [StructLayout(LayoutKind.Sequential)]
+  struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+  [StructLayout(LayoutKind.Sequential)]
+  struct INPUT { public uint type; public MOUSEINPUT mi; }
+  [DllImport("user32.dll")] static extern uint SendInput(uint nInputs, INPUT[] inputs, int cbSize);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hWnd);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+
+  public static IntPtr Foreground() { return GetForegroundWindow(); }
+
+  public static bool Activate(IntPtr h, bool useAltKey) {
+    if (IsIconic(h)) { ShowWindow(h, 9); }
+    IntPtr fg = GetForegroundWindow();
+    if (fg == h) { return true; }
+    uint ignored;
+    uint self = GetCurrentThreadId();
+    uint fgThread = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out ignored);
+    uint targetThread = GetWindowThreadProcessId(h, out ignored);
+    bool attachedFg = fgThread != 0 && fgThread != self && AttachThreadInput(self, fgThread, true);
+    bool attachedTarget = targetThread != 0 && targetThread != self && targetThread != fgThread && AttachThreadInput(self, targetThread, true);
+    try {
+      INPUT[] empty = new INPUT[1];
+      SendInput(1, empty, Marshal.SizeOf(typeof(INPUT)));
+      if (useAltKey) { keybd_event(0x12, 0, 0, UIntPtr.Zero); }
+      bool wasTopmost = (GetWindowLong(h, -20) & 0x8) != 0;
+      if (!wasTopmost) {
+        SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x0043);
+        SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x0043);
+      }
+      BringWindowToTop(h);
+      bool result = SetForegroundWindow(h);
+      if (useAltKey) { keybd_event(0x12, 0, 2, UIntPtr.Zero); }
+      return result;
+    } finally {
+      if (attachedTarget) { AttachThreadInput(self, targetThread, false); }
+      if (attachedFg) { AttachThreadInput(self, fgThread, false); }
+    }
+  }
+}
+"@
+
+function Get-VlcWindowProcess {
+  $candidates = @()
+  if ($targetPid -gt 0) { $candidates += @(Get-Process -Id $targetPid -ErrorAction SilentlyContinue) }
+  $candidates += @(Get-Process -Name vlc -ErrorAction SilentlyContinue)
+  foreach ($candidate in $candidates) {
+    $candidate.Refresh()
+    if ($candidate.MainWindowHandle -ne [IntPtr]::Zero) { return $candidate }
+  }
+  return $null
+}
+
+$vlc = $null
+for ($i = 0; $i -lt 50 -and -not $vlc; $i++) {
+  $vlc = Get-VlcWindowProcess
+  if (-not $vlc) { Start-Sleep -Milliseconds 150 }
+}
+if (-not $vlc) { Write-Output 'VLC_FOCUS_NOWINDOW'; exit 2 }
+
+$ok = $false
+$attempt = 0
+for ($attempt = 1; $attempt -le 8; $attempt++) {
+  $vlc = Get-VlcWindowProcess
+  if (-not $vlc) { Start-Sleep -Milliseconds 200; continue }
+  [void][CineShelfVlcFocus]::Activate($vlc.MainWindowHandle, $attempt -gt 3)
+  Start-Sleep -Milliseconds 250
+  $vlc = Get-VlcWindowProcess
+  if ($vlc -and [CineShelfVlcFocus]::Foreground() -eq $vlc.MainWindowHandle) { $ok = $true; break }
+}
+
+$fg = [CineShelfVlcFocus]::Foreground()
+if ($ok) {
+  Write-Output ('VLC_FOCUS_OK pid=' + $vlc.Id + ' hwnd=' + $vlc.MainWindowHandle + ' attempt=' + $attempt)
+  exit 0
+}
+$hwnd = if ($vlc) { $vlc.MainWindowHandle } else { 0 }
+Write-Output ('VLC_FOCUS_FAIL hwnd=' + $hwnd + ' foreground=' + $fg)
+exit 1
+`;
+}
+
+/**
+ * Encodes a PowerShell script for `powershell.exe -EncodedCommand` (UTF-16LE base64).
+ */
+export function encodePowerShellCommand(script: string): string {
+  return Buffer.from(script, 'utf16le').toString('base64');
+}
+
+function bringVlcWindowToFront(targetPid?: number | null): void {
+  if (process.platform !== 'win32') {
+    return;
+  }
+
+  try {
+    const helper = spawn(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-WindowStyle',
+        'Hidden',
+        '-EncodedCommand',
+        encodePowerShellCommand(buildVlcForegroundScript(targetPid)),
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }
+    );
+
+    let output = '';
+    let errorOutput = '';
+    helper.stdout?.on('data', (chunk: Buffer) => {
+      output += chunk.toString();
+    });
+    helper.stderr?.on('data', (chunk: Buffer) => {
+      errorOutput += chunk.toString();
+    });
+    helper.on('error', () => {
+      // Best-effort foreground focus on Windows
+    });
+    helper.on('close', (code) => {
+      const line = output.trim().split(/\r?\n/).pop() ?? '';
+      if (code === 0) {
+        console.log(`[vlc] Ventana de VLC en primer plano (${line}).`);
+      } else {
+        console.warn(
+          `[vlc] No se pudo poner VLC en primer plano (código ${code}): ${line || errorOutput.trim()}`
+        );
+      }
+    });
+  } catch {
+    // Best-effort foreground focus on Windows
+  }
+}
+
 export class VlcClient {
   private readonly vlcPath: string;
   private readonly httpPort: number;
@@ -292,7 +489,7 @@ export class VlcClient {
     this.baseUrl = `http://${host}:${this.httpPort}`;
     this.authHeader = `Basic ${Buffer.from(`:${this.httpPassword}`).toString('base64')}`;
     this.requestTimeoutMs = config.requestTimeoutMs ?? 3000;
-    this.launchTimeoutMs = config.launchTimeoutMs ?? 6000;
+    this.launchTimeoutMs = config.launchTimeoutMs ?? 3500;
   }
 
   private async fetchRawStatus(
@@ -400,6 +597,7 @@ export class VlcClient {
       try {
         const raw = await this.fetchRawStatus();
         this.syncTrackMemory(raw);
+        bringVlcWindowToFront(child.pid);
         return parseVlcStatus(raw);
       } catch {
         // VLC is still starting up
@@ -420,6 +618,7 @@ export class VlcClient {
       command: 'in_play',
       input: fileUri,
     });
+    bringVlcWindowToFront();
 
     this.selectedAudioTrackId = null;
     this.selectedSubtitleTrackId = null;

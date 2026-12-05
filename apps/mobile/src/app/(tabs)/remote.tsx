@@ -269,10 +269,10 @@ function TouchSlider({
       onResponderRelease={() => {
         const committed = draggingRatioRef.current;
         draggingRatioRef.current = null;
-        setDraggingRatio(null);
         if (!disabled && committed !== null) {
           onCommit(committed);
         }
+        setDraggingRatio(null);
       }}
       onResponderTerminate={() => {
         draggingRatioRef.current = null;
@@ -280,7 +280,7 @@ function TouchSlider({
       }}
       style={[styles.sliderTouchArea, disabled && styles.disabledOpacity]}
     >
-      <View style={styles.sliderTrack}>
+      <View style={styles.sliderTrack} pointerEvents="none">
         <View
           style={[
             styles.sliderFill,
@@ -873,7 +873,14 @@ export default function RemoteScreen() {
         setConnectionOnline(true);
         setConnectionError(null);
         setActiveSection('controls');
-        showBanner('success', `Reproduciendo "${item.title}" en VLC`);
+        if (res.status.vlcRunning) {
+          showBanner('success', `Reproduciendo "${item.title}" en VLC`);
+        } else {
+          showBanner(
+            'error',
+            'VLC no respondió al intentar abrir la película. Verifica VLC_PATH y VLC_HTTP_PORT.'
+          );
+        }
       } catch (err) {
         showBanner(
           'error',
@@ -898,7 +905,14 @@ export default function RemoteScreen() {
         setConnectionOnline(true);
         setConnectionError(null);
         setActiveSection('controls');
-        showBanner('success', `Reproduciendo "${file.name}" en VLC`);
+        if (res.status.vlcRunning) {
+          showBanner('success', `Reproduciendo "${file.name}" en VLC`);
+        } else {
+          showBanner(
+            'error',
+            'VLC no respondió al intentar abrir el archivo. Verifica VLC_PATH y VLC_HTTP_PORT.'
+          );
+        }
       } catch (err) {
         showBanner(
           'error',
@@ -1763,8 +1777,21 @@ export default function RemoteScreen() {
                       }
                       onCommit={(ratio) => {
                         const nextVol = Math.round(ratio * MAX_VOLUME);
-                        setVolumeDraft(null);
-                        void runCommand({ action: 'set_volume', volume: nextVol });
+                        setVolumeDraft(nextVol);
+                        setStatus((prev) =>
+                          prev
+                            ? { ...prev, volume: nextVol, muted: nextVol === 0 }
+                            : prev
+                        );
+                        void runCommand({ action: 'set_volume', volume: nextVol }).finally(
+                          () => {
+                            setTimeout(() => {
+                              setVolumeDraft((current) =>
+                                current === nextVol ? null : current
+                              );
+                            }, 900);
+                          }
+                        );
                       }}
                     />
                   </View>

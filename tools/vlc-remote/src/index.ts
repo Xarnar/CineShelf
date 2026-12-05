@@ -1,6 +1,6 @@
 import os from 'node:os';
 import { MediaLibraryService } from './media.ts';
-import { QbittorrentClient } from './qbittorrent.ts';
+import { QbittorrentClient, syncQbittorrentToSupabase } from './qbittorrent.ts';
 import { createRemoteServer } from './server.ts';
 import { VlcClient } from './vlc.ts';
 
@@ -20,6 +20,7 @@ interface RemoteAgentConfig {
   qbittorrentUrl?: string;
   qbittorrentUsername: string;
   qbittorrentPassword: string;
+  qbittorrentSyncIntervalSeconds: number;
 }
 
 function getRequiredEnv(name: string): string {
@@ -77,6 +78,10 @@ function loadConfig(): RemoteAgentConfig {
     qbittorrentUrl: process.env.QBITTORRENT_URL?.trim() || undefined,
     qbittorrentUsername: process.env.QBITTORRENT_USERNAME?.trim() || 'admin',
     qbittorrentPassword: process.env.QBITTORRENT_PASSWORD ?? '',
+    qbittorrentSyncIntervalSeconds: Math.max(
+      10,
+      parsePort(process.env.QBITTORRENT_SYNC_INTERVAL_SECONDS, 30)
+    ),
   };
 }
 
@@ -164,8 +169,31 @@ async function main(): Promise<void> {
     console.log('Pulsa Ctrl+C para detener.');
   });
 
+  let syncTimer: ReturnType<typeof setInterval> | null = null;
+  if (qbittorrentClient && mediaService.hasSupabaseAuth()) {
+    const runSync = async (): Promise<void> => {
+      try {
+        await syncQbittorrentToSupabase(qbittorrentClient, mediaService);
+      } catch {
+        // qBittorrent may be closed or temporarily unavailable; retry on next tick
+      }
+    };
+
+    void runSync();
+    syncTimer = setInterval(() => {
+      void runSync();
+    }, config.qbittorrentSyncIntervalSeconds * 1000);
+    console.log(
+      `Sincronización automática qBittorrent → Supabase activa cada ${config.qbittorrentSyncIntervalSeconds}s.`
+    );
+  }
+
   const shutdown = (): void => {
     console.log('\nDeteniendo CineShelf VLC Remote...');
+    if (syncTimer) {
+      clearInterval(syncTimer);
+      syncTimer = null;
+    }
     server.close(() => {
       process.exit(0);
     });
