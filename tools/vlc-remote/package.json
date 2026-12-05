@@ -1,0 +1,15 @@
+{
+  "name": "@cineshelf/vlc-remote",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file=.env src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/vlc.test.ts src/media.test.ts"
+  },
+  "dependencies": {
+    "@cineshelf/shared": "*",
+    "@supabase/supabase-js": "^2.119.2"
+  }
+}

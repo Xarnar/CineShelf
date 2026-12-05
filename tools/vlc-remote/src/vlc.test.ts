@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  buildDisconnectedVlcStatus,
+  normalizeVlcVolume,
+  parseVlcStatus,
+  percentToVlcVolume,
+} from './vlc.ts';
+
+test('normalizeVlcVolume maps VLC 0..512 scale to 0..200%', () => {
+  assert.equal(normalizeVlcVolume(0), 0);
+  assert.equal(normalizeVlcVolume(128), 50);
+  assert.equal(normalizeVlcVolume(256), 100);
+  assert.equal(normalizeVlcVolume(384), 150);
+  assert.equal(normalizeVlcVolume(512), 200);
+  assert.equal(normalizeVlcVolume(999), 200);
+  assert.equal(normalizeVlcVolume(-20), 0);
+});
+
+test('percentToVlcVolume maps 0..200% to VLC 0..512 scale', () => {
+  assert.equal(percentToVlcVolume(0), 0);
+  assert.equal(percentToVlcVolume(100), 256);
+  assert.equal(percentToVlcVolume(200), 512);
+  assert.equal(percentToVlcVolume(250), 512);
+  assert.equal(percentToVlcVolume(-10), 0);
+});
+
+test('parseVlcStatus extracts playback fields, audio tracks, and subtitle tracks', () => {
+  const status = parseVlcStatus(
+    {
+      state: 'playing',
+      time: 1245,
+      length: 7200,
+      position: 0.1729,
+      volume: 320, // 125%
+      fullscreen: 1,
+      rate: 1.25,
+      audiodelay: -0.25,
+      subtitledelay: 0.5,
+      information: {
+        category: {
+          meta: {
+            filename: 'Dune.Part.Two.2024.1080p.BluRay.mkv',
+            title: 'Dune: Part Two',
+          },
+          'Stream 0': {
+            Type: 'Video',
+            Codec: 'H265',
+          },
+          'Stream 2': {
+            Type: 'Audio',
+            Language: 'Spanish',
+            Codec: 'AC3',
+            Channels: '5.1',
+          },
+          'Stream 1': {
+            Type: 'Audio',
+            Language: 'English',
+            Description: 'Original Atmos',
+            Codec: 'TrueHD',
+          },
+          'Stream 4': {
+            Type: 'Subtitle',
+            Language: 'English',
+            Codec: 'SRT',
+          },
+          'Stream 3': {
+            Type: 'Subtitle',
+            Language: 'Spanish',
+            Description: 'Latinoamérica',
+          },
+        },
+      },
+    },
+    {
+      matchedTmdbId: 693134,
+      selectedAudioTrackId: 1,
+      selectedSubtitleTrackId: 3,
+    }
+  );
+
+  assert.equal(status.connected, true);
+  assert.equal(status.vlcRunning, true);
+  assert.equal(status.state, 'playing');
+  assert.equal(status.title, 'Dune: Part Two');
+  assert.equal(status.filename, 'Dune.Part.Two.2024.1080p.BluRay.mkv');
+  assert.equal(status.timeSeconds, 1245);
+  assert.equal(status.durationSeconds, 7200);
+  assert.equal(status.position, 0.1729);
+  assert.equal(status.volume, 125);
+  assert.equal(status.muted, false);
+  assert.equal(status.fullscreen, true);
+  assert.equal(status.rate, 1.25);
+  assert.equal(status.audioDelaySeconds, -0.25);
+  assert.equal(status.subtitleDelaySeconds, 0.5);
+  assert.equal(status.matchedTmdbId, 693134);
+
+  assert.equal(status.audioTracks.length, 2);
+  assert.deepEqual(status.audioTracks[0], {
+    id: 1,
+    name: 'English — Original Atmos',
+    language: 'English',
+    selected: true,
+  });
+  assert.deepEqual(status.audioTracks[1], {
+    id: 2,
+    name: 'Spanish — AC3 · 5.1',
+    language: 'Spanish',
+    selected: false,
+  });
+
+  assert.equal(status.subtitleTracks.length, 2);
+  assert.deepEqual(status.subtitleTracks[0], {
+    id: 3,
+    name: 'Spanish — Latinoamérica',
+    language: 'Spanish',
+    selected: true,
+  });
+  assert.deepEqual(status.subtitleTracks[1], {
+    id: 4,
+    name: 'English — SRT',
+    language: 'English',
+    selected: false,
+  });
+});
+
+test('parseVlcStatus detects muted state, falls back title to filename, and clamps position', () => {
+  const status = parseVlcStatus({
+    state: 'paused',
+    volume: 0,
+    fullscreen: false,
+    position: 1.5,
+    information: {
+      category: {
+        meta: {
+          filename: 'Interstellar.2014.mkv',
+        },
+      },
+    },
+  });
+
+  assert.equal(status.state, 'paused');
+  assert.equal(status.volume, 0);
+  assert.equal(status.muted, true);
+  assert.equal(status.fullscreen, false);
+  assert.equal(status.position, 1);
+  assert.equal(status.title, 'Interstellar.2014');
+  assert.equal(status.filename, 'Interstellar.2014.mkv');
+  assert.equal(status.rate, 1);
+  assert.equal(status.matchedTmdbId, null);
+});
+
+test('buildDisconnectedVlcStatus returns stopped status with vlcRunning=false', () => {
+  const status = buildDisconnectedVlcStatus();
+  assert.equal(status.connected, true);
+  assert.equal(status.vlcRunning, false);
+  assert.equal(status.state, 'stopped');
+  assert.deepEqual(status.audioTracks, []);
+  assert.deepEqual(status.subtitleTracks, []);
+});

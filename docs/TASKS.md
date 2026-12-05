@@ -116,7 +116,7 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **Objetivo:** Definir los tipos TypeScript del control remoto VLC (estado de reproducción, pistas de audio/subtítulos, archivos locales, coincidencias con biblioteca, comandos VLC y controles Windows de pantalla/energía) y mover la lógica pura de normalización y emparejamiento (`normalizeText`, `parseTorrentTitleAndYear`, `findMatchingMovie`) desde `tools/qbittorrent-sync/src/matcher.ts` a `packages/shared` (dejando re-exportación compatible en `qbittorrent-sync`).
   - **Archivos:** `packages/shared/src/types/vlc.ts`, `packages/shared/src/media/matcher.ts`, `packages/shared/src/index.ts`, `tools/qbittorrent-sync/src/matcher.ts`.
   - **DoD:** `npm run typecheck` y `npm run test` en verde en todo el monorepo.
-- [ ] **T-24: Agente Local `tools/vlc-remote` (Windows PC + VLC HTTP API)**
+- [x] **T-24: Agente Local `tools/vlc-remote` (Windows PC + VLC HTTP API)**
   - **Objetivo:** Crear el workspace `@cineshelf/vlc-remote` en `tools/vlc-remote/` (con `.env.example`, `iniciar-remote.bat`, `iniciar-oculto.vbs` y `README.md`) que escanee `MEDIA_DIRS`, empareje archivos con la biblioteca de CineShelf en Supabase, lance `vlc.exe` en pantalla completa con interfaz HTTP (puerto `8081` por defecto) y exponga una API LAN protegida con token (`X-Remote-Token`) para reproducción, volumen/mute, pistas de audio/subtítulos (`.srt`/`.ass` y delay), cambio de pantalla HDMI (`displayswitch.exe`) y suspensión/apagado de PC.
   - **Archivos:** `tools/vlc-remote/*`, `package-lock.json`.
   - **DoD:** API LAN funcional controlando VLC en Windows, `npm run typecheck` y tests del workspace en verde.

@@ -1,0 +1,593 @@
+import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import type {
+  VlcCommandRequest,
+  VlcPlaybackState,
+  VlcPlaybackStatus,
+  VlcTrack,
+} from '@cineshelf/shared';
+
+export interface VlcClientConfig {
+  vlcPath: string;
+  httpPort: number;
+  httpPassword: string;
+  host?: string;
+  requestTimeoutMs?: number;
+  launchTimeoutMs?: number;
+}
+
+export interface RawVlcStatusJson {
+  state?: string;
+  time?: number;
+  length?: number;
+  position?: number;
+  volume?: number;
+  fullscreen?: boolean | number;
+  rate?: number;
+  audiodelay?: number;
+  subtitledelay?: number;
+  audio_track?: number;
+  subtitle_track?: number;
+  information?: {
+    category?: Record<string, Record<string, unknown>>;
+  };
+}
+
+export interface ParseVlcStatusOptions {
+  matchedTmdbId?: number | null;
+  selectedAudioTrackId?: number | null;
+  selectedSubtitleTrackId?: number | null;
+}
+
+const STREAM_KEY_PATTERN = /^Stream\s+(\d+)$/i;
+
+function getStringField(
+  record: Record<string, unknown> | undefined,
+  key: string
+): string | null {
+  if (!record) {
+    return null;
+  }
+
+  const direct = record[key];
+  if (typeof direct === 'string' && direct.trim().length > 0) {
+    return direct.trim();
+  }
+
+  const lowerKey = key.toLowerCase();
+  for (const [k, v] of Object.entries(record)) {
+    if (k.toLowerCase() === lowerKey && typeof v === 'string' && v.trim().length > 0) {
+      return v.trim();
+    }
+  }
+
+  return null;
+}
+
+function toFiniteNumber(value: unknown, fallback: number): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function stripFileExtension(filename: string): string {
+  return filename.replace(/\.[^./\\]+$/, '');
+}
+
+/**
+ * Normalizes VLC's 0..512 volume scale (where 256 = 100%) to a 0..200 percentage.
+ */
+export function normalizeVlcVolume(rawVolume: unknown): number {
+  const numeric = toFiniteNumber(rawVolume, 256);
+  const percent = Math.round((numeric / 256) * 100);
+  return clamp(percent, 0, 200);
+}
+
+/**
+ * Converts a 0..200 volume percentage to VLC's 0..512 integer scale.
+ */
+export function percentToVlcVolume(volumePercent: number): number {
+  const clamped = clamp(volumePercent, 0, 200);
+  return Math.round((clamped / 100) * 256);
+}
+
+function parsePlaybackState(rawState: unknown): VlcPlaybackState {
+  if (rawState === 'playing' || rawState === 'paused' || rawState === 'stopped') {
+    return rawState;
+  }
+  return 'stopped';
+}
+
+function buildTrackName(
+  streamId: number,
+  kind: 'audio' | 'subtitle',
+  streamInfo: Record<string, unknown>,
+  language: string | null
+): string {
+  const description = getStringField(streamInfo, 'Description');
+  const codec = getStringField(streamInfo, 'Codec');
+  const channels = getStringField(streamInfo, 'Channels');
+
+  const parts: string[] = [];
+  if (language) {
+    parts.push(language);
+  }
+  if (description && description.toLowerCase() !== language?.toLowerCase()) {
+    parts.push(description);
+  } else if (kind === 'audio') {
+    const technical = [codec, channels].filter(Boolean).join(' · ');
+    if (technical) {
+      parts.push(technical);
+    }
+  } else if (codec) {
+    parts.push(codec);
+  }
+
+  if (parts.length > 0) {
+    return parts.join(' — ');
+  }
+
+  return kind === 'audio' ? `Audio #${streamId}` : `Subtítulo #${streamId}`;
+}
+
+function isStreamSelected(
+  streamId: number,
+  streamInfo: Record<string, unknown>,
+  explicitSelectedId: number | null | undefined,
+  rawSelectedId: number | undefined
+): boolean {
+  if (explicitSelectedId !== undefined && explicitSelectedId !== null) {
+    return streamId === explicitSelectedId;
+  }
+  if (typeof rawSelectedId === 'number' && Number.isFinite(rawSelectedId)) {
+    return streamId === rawSelectedId;
+  }
+  const selectedField = streamInfo.Selected ?? streamInfo.selected;
+  return selectedField === true || selectedField === 'true' || selectedField === 1;
+}
+
+/**
+ * Builds a clean disconnected/idle status object when VLC HTTP API is not reachable.
+ */
+export function buildDisconnectedVlcStatus(): VlcPlaybackStatus {
+  return {
+    connected: true,
+    vlcRunning: false,
+    state: 'stopped',
+    title: null,
+    filename: null,
+    timeSeconds: 0,
+    durationSeconds: 0,
+    position: 0,
+    volume: 100,
+    muted: false,
+    fullscreen: false,
+    rate: 1,
+    audioDelaySeconds: 0,
+    subtitleDelaySeconds: 0,
+    audioTracks: [],
+    subtitleTracks: [],
+    matchedTmdbId: null,
+  };
+}
+
+/**
+ * Maps VLC's `/requests/status.json` payload to CineShelf's `VlcPlaybackStatus`.
+ */
+export function parseVlcStatus(
+  raw: RawVlcStatusJson,
+  options?: ParseVlcStatusOptions
+): VlcPlaybackStatus {
+  const categories = raw.information?.category ?? {};
+  const meta = categories.meta;
+
+  const filename = getStringField(meta, 'filename');
+  const metaTitle = getStringField(meta, 'title');
+  const title = metaTitle ?? (filename ? stripFileExtension(filename) : null);
+
+  const timeSeconds = Math.max(0, Math.floor(toFiniteNumber(raw.time, 0)));
+  const durationSeconds = Math.max(0, Math.floor(toFiniteNumber(raw.length, 0)));
+  const position = clamp(toFiniteNumber(raw.position, 0), 0, 1);
+  const volume = normalizeVlcVolume(raw.volume);
+  const muted = volume === 0;
+  const fullscreen = Boolean(raw.fullscreen);
+  const rate = toFiniteNumber(raw.rate, 1);
+  const audioDelaySeconds = toFiniteNumber(raw.audiodelay, 0);
+  const subtitleDelaySeconds = toFiniteNumber(raw.subtitledelay, 0);
+
+  const audioTracks: VlcTrack[] = [];
+  const subtitleTracks: VlcTrack[] = [];
+
+  for (const [key, streamObj] of Object.entries(categories)) {
+    const match = STREAM_KEY_PATTERN.exec(key);
+    if (!match || !streamObj || typeof streamObj !== 'object') {
+      continue;
+    }
+
+    const streamId = Number(match[1]);
+    if (!Number.isFinite(streamId)) {
+      continue;
+    }
+
+    const typeValue = getStringField(streamObj, 'Type')?.toLowerCase();
+    if (typeValue === 'audio') {
+      const language = getStringField(streamObj, 'Language');
+      audioTracks.push({
+        id: streamId,
+        name: buildTrackName(streamId, 'audio', streamObj, language),
+        language,
+        selected: isStreamSelected(
+          streamId,
+          streamObj,
+          options?.selectedAudioTrackId,
+          raw.audio_track
+        ),
+      });
+    } else if (typeValue === 'subtitle') {
+      const language = getStringField(streamObj, 'Language');
+      subtitleTracks.push({
+        id: streamId,
+        name: buildTrackName(streamId, 'subtitle', streamObj, language),
+        language,
+        selected: isStreamSelected(
+          streamId,
+          streamObj,
+          options?.selectedSubtitleTrackId,
+          raw.subtitle_track
+        ),
+      });
+    }
+  }
+
+  audioTracks.sort((a, b) => a.id - b.id);
+  subtitleTracks.sort((a, b) => a.id - b.id);
+
+  return {
+    connected: true,
+    vlcRunning: true,
+    state: parsePlaybackState(raw.state),
+    title,
+    filename,
+    timeSeconds,
+    durationSeconds,
+    position,
+    volume,
+    muted,
+    fullscreen,
+    rate: rate > 0 ? rate : 1,
+    audioDelaySeconds,
+    subtitleDelaySeconds,
+    audioTracks,
+    subtitleTracks,
+    matchedTmdbId: options?.matchedTmdbId ?? null,
+  };
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export class VlcClient {
+  private readonly vlcPath: string;
+  private readonly httpPort: number;
+  private readonly httpPassword: string;
+  private readonly baseUrl: string;
+  private readonly authHeader: string;
+  private readonly requestTimeoutMs: number;
+  private readonly launchTimeoutMs: number;
+
+  private lastNonZeroVolume = 100;
+  private lastFilename: string | null = null;
+  private selectedAudioTrackId: number | null = null;
+  private selectedSubtitleTrackId: number | null = null;
+
+  constructor(config: VlcClientConfig) {
+    this.vlcPath = config.vlcPath;
+    this.httpPort = config.httpPort;
+    this.httpPassword = config.httpPassword;
+    const host = config.host ?? '127.0.0.1';
+    this.baseUrl = `http://${host}:${this.httpPort}`;
+    this.authHeader = `Basic ${Buffer.from(`:${this.httpPassword}`).toString('base64')}`;
+    this.requestTimeoutMs = config.requestTimeoutMs ?? 3000;
+    this.launchTimeoutMs = config.launchTimeoutMs ?? 6000;
+  }
+
+  private async fetchRawStatus(
+    params?: Record<string, string | number>
+  ): Promise<RawVlcStatusJson> {
+    const url = new URL('/requests/status.json', this.baseUrl);
+    if (params) {
+      for (const [key, value] of Object.entries(params)) {
+        url.searchParams.set(key, String(value));
+      }
+    }
+
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Authorization: this.authHeader,
+      },
+      signal: AbortSignal.timeout(this.requestTimeoutMs),
+    });
+
+    if (response.status === 401) {
+      throw new Error(
+        'VLC rechazó la autenticación HTTP (401). Verifica VLC_HTTP_PASSWORD.'
+      );
+    }
+
+    if (!response.ok) {
+      throw new Error(`VLC devolvió HTTP ${response.status}`);
+    }
+
+    return (await response.json()) as RawVlcStatusJson;
+  }
+
+  private syncTrackMemory(raw: RawVlcStatusJson): void {
+    const currentFilename = getStringField(raw.information?.category?.meta, 'filename');
+    if (currentFilename !== this.lastFilename) {
+      this.lastFilename = currentFilename;
+      this.selectedAudioTrackId = null;
+      this.selectedSubtitleTrackId = null;
+    }
+
+    const normalizedVol = normalizeVlcVolume(raw.volume);
+    if (normalizedVol > 0) {
+      this.lastNonZeroVolume = normalizedVol;
+    }
+  }
+
+  async isRunning(): Promise<boolean> {
+    try {
+      await this.fetchRawStatus();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async getStatus(): Promise<VlcPlaybackStatus> {
+    try {
+      const raw = await this.fetchRawStatus();
+      this.syncTrackMemory(raw);
+      return parseVlcStatus(raw, {
+        selectedAudioTrackId: this.selectedAudioTrackId,
+        selectedSubtitleTrackId: this.selectedSubtitleTrackId,
+      });
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('(401)')) {
+        throw err;
+      }
+      return buildDisconnectedVlcStatus();
+    }
+  }
+
+  private async launchVlcWithFile(
+    filePath: string,
+    fullscreen: boolean
+  ): Promise<VlcPlaybackStatus> {
+    const args = [
+      '--extraintf',
+      'http',
+      '--http-port',
+      String(this.httpPort),
+      '--http-password',
+      this.httpPassword,
+    ];
+
+    if (fullscreen) {
+      args.push('--fullscreen');
+    }
+
+    args.push(filePath);
+
+    const child = spawn(this.vlcPath, args, {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: false,
+    });
+    child.unref();
+
+    this.selectedAudioTrackId = null;
+    this.selectedSubtitleTrackId = null;
+
+    const deadline = Date.now() + this.launchTimeoutMs;
+    while (Date.now() < deadline) {
+      await delay(250);
+      try {
+        const raw = await this.fetchRawStatus();
+        this.syncTrackMemory(raw);
+        return parseVlcStatus(raw);
+      } catch {
+        // VLC is still starting up
+      }
+    }
+
+    return buildDisconnectedVlcStatus();
+  }
+
+  async playFile(filePath: string, fullscreen = true): Promise<VlcPlaybackStatus> {
+    const running = await this.isRunning();
+    if (!running) {
+      return this.launchVlcWithFile(filePath, fullscreen);
+    }
+
+    const fileUri = pathToFileURL(filePath).href;
+    let raw = await this.fetchRawStatus({
+      command: 'in_play',
+      input: fileUri,
+    });
+
+    this.selectedAudioTrackId = null;
+    this.selectedSubtitleTrackId = null;
+
+    if (fullscreen && !Boolean(raw.fullscreen)) {
+      raw = await this.fetchRawStatus({ command: 'fullscreen' });
+    }
+
+    this.syncTrackMemory(raw);
+    return parseVlcStatus(raw);
+  }
+
+  async executeCommand(command: VlcCommandRequest): Promise<VlcPlaybackStatus> {
+    if (command.action === 'play_file') {
+      return this.playFile(command.path, command.fullscreen ?? true);
+    }
+
+    const currentStatus = await this.getStatus();
+    if (!currentStatus.vlcRunning) {
+      throw new Error('VLC no está en ejecución en este momento.');
+    }
+
+    let raw: RawVlcStatusJson;
+
+    switch (command.action) {
+      case 'play':
+        raw = await this.fetchRawStatus({
+          command: currentStatus.state === 'paused' ? 'pl_forceresume' : 'pl_play',
+        });
+        break;
+
+      case 'pause':
+        raw = await this.fetchRawStatus({ command: 'pl_forcepause' });
+        break;
+
+      case 'toggle_pause':
+        raw = await this.fetchRawStatus({ command: 'pl_pause' });
+        break;
+
+      case 'stop':
+        raw = await this.fetchRawStatus({ command: 'pl_stop' });
+        break;
+
+      case 'seek': {
+        const rounded = Math.round(command.seconds);
+        const val = command.relative
+          ? rounded >= 0
+            ? `+${rounded}`
+            : `${rounded}`
+          : String(Math.max(0, rounded));
+        raw = await this.fetchRawStatus({ command: 'seek', val });
+        break;
+      }
+
+      case 'seek_position': {
+        const clampedPos = clamp(command.position, 0, 1);
+        const val =
+          currentStatus.durationSeconds > 0
+            ? String(Math.round(clampedPos * currentStatus.durationSeconds))
+            : `${Math.round(clampedPos * 100)}%`;
+        raw = await this.fetchRawStatus({ command: 'seek', val });
+        break;
+      }
+
+      case 'set_volume': {
+        const clampedVol = clamp(Math.round(command.volume), 0, 200);
+        if (clampedVol > 0) {
+          this.lastNonZeroVolume = clampedVol;
+        }
+        raw = await this.fetchRawStatus({
+          command: 'volume',
+          val: percentToVlcVolume(clampedVol),
+        });
+        break;
+      }
+
+      case 'toggle_mute': {
+        if (currentStatus.muted || currentStatus.volume === 0) {
+          const restoreVol = this.lastNonZeroVolume > 0 ? this.lastNonZeroVolume : 100;
+          raw = await this.fetchRawStatus({
+            command: 'volume',
+            val: percentToVlcVolume(restoreVol),
+          });
+        } else {
+          this.lastNonZeroVolume = currentStatus.volume;
+          raw = await this.fetchRawStatus({ command: 'volume', val: 0 });
+        }
+        break;
+      }
+
+      case 'set_mute': {
+        if (command.muted) {
+          if (currentStatus.volume > 0) {
+            this.lastNonZeroVolume = currentStatus.volume;
+          }
+          raw = await this.fetchRawStatus({ command: 'volume', val: 0 });
+        } else if (currentStatus.volume === 0) {
+          const restoreVol = this.lastNonZeroVolume > 0 ? this.lastNonZeroVolume : 100;
+          raw = await this.fetchRawStatus({
+            command: 'volume',
+            val: percentToVlcVolume(restoreVol),
+          });
+        } else {
+          raw = await this.fetchRawStatus();
+        }
+        break;
+      }
+
+      case 'toggle_fullscreen':
+        raw = await this.fetchRawStatus({ command: 'fullscreen' });
+        break;
+
+      case 'set_fullscreen':
+        if (currentStatus.fullscreen !== command.fullscreen) {
+          raw = await this.fetchRawStatus({ command: 'fullscreen' });
+        } else {
+          raw = await this.fetchRawStatus();
+        }
+        break;
+
+      case 'set_rate': {
+        const clampedRate = clamp(command.rate, 0.25, 4);
+        raw = await this.fetchRawStatus({ command: 'rate', val: clampedRate });
+        break;
+      }
+
+      case 'set_audio_track':
+        this.selectedAudioTrackId = command.trackId;
+        raw = await this.fetchRawStatus({
+          command: 'audio_track',
+          val: command.trackId,
+        });
+        break;
+
+      case 'set_subtitle_track':
+        this.selectedSubtitleTrackId = command.trackId;
+        raw = await this.fetchRawStatus({
+          command: 'subtitle_track',
+          val: command.trackId,
+        });
+        break;
+
+      case 'add_subtitle':
+        raw = await this.fetchRawStatus({
+          command: 'addsubtitle',
+          val: command.path,
+        });
+        break;
+
+      case 'set_audio_delay':
+        raw = await this.fetchRawStatus({
+          command: 'audiodelay',
+          val: command.seconds,
+        });
+        break;
+
+      case 'set_subtitle_delay':
+        raw = await this.fetchRawStatus({
+          command: 'subdelay',
+          val: command.seconds,
+        });
+        break;
+    }
+
+    this.syncTrackMemory(raw);
+    return parseVlcStatus(raw, {
+      selectedAudioTrackId: this.selectedAudioTrackId,
+      selectedSubtitleTrackId: this.selectedSubtitleTrackId,
+    });
+  }
+}
