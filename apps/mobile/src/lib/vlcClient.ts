@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {
   LocalDirectoryListing,
   MatchedMovieMedia,
+  TorrentsStatusResponse,
   VlcCommandRequest,
   VlcPlaybackStatus,
   WindowsDisplayMode,
@@ -281,6 +282,16 @@ export async function listFiles(
 ): Promise<LocalDirectoryListing> {
   const query = dir ? `?dir=${encodeURIComponent(dir)}` : '';
   return requestJson<LocalDirectoryListing>(config, `/files${query}`, {
+    method: 'GET',
+    timeoutMs,
+  });
+}
+
+export async function getTorrents(
+  config: VlcConnectionConfig,
+  timeoutMs = PLAY_TIMEOUT_MS
+): Promise<TorrentsStatusResponse> {
+  return requestJson<TorrentsStatusResponse>(config, '/torrents', {
     method: 'GET',
     timeoutMs,
   });

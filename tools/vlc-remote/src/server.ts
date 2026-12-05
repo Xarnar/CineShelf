@@ -2,12 +2,19 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type {
+  TorrentsStatusResponse,
   VlcCommandRequest,
   VlcPlaybackStatus,
   WindowsDisplayRequest,
   WindowsPowerRequest,
 } from '@cineshelf/shared';
+import { findMatchingMovie } from '@cineshelf/shared/media/matcher';
 import { MediaLibraryService, MediaPathAccessError } from './media.ts';
+import {
+  mapQbittorrentTorrent,
+  QbittorrentClient,
+  sortTorrentProgressItems,
+} from './qbittorrent.ts';
 import { VlcClient } from './vlc.ts';
 import {
   executeWindowsPowerAction,
@@ -23,6 +30,7 @@ export interface RemoteServerOptions {
   autoDisplaySwitch: boolean;
   vlcClient: VlcClient;
   mediaService: MediaLibraryService;
+  qbittorrentClient?: QbittorrentClient | null;
 }
 
 class BadRequestError extends Error {
@@ -242,6 +250,7 @@ export function createRemoteServer(options: RemoteServerOptions): http.Server {
     autoDisplaySwitch,
     vlcClient,
     mediaService,
+    qbittorrentClient = null,
   } = options;
 
   return http.createServer(async (req, res) => {
@@ -291,6 +300,63 @@ export function createRemoteServer(options: RemoteServerOptions): http.Server {
         const dirParam = url.searchParams.get('dir') ?? undefined;
         const listing = await mediaService.listDirectory(dirParam);
         sendJson(res, 200, listing);
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/torrents') {
+        if (!qbittorrentClient) {
+          const disabledPayload: TorrentsStatusResponse = {
+            enabled: false,
+            torrents: [],
+          };
+          sendJson(res, 200, disabledPayload);
+          return;
+        }
+
+        try {
+          const [rawTorrents, library] = await Promise.all([
+            qbittorrentClient.getTorrents(),
+            mediaService.getLoadedLibrary(),
+          ]);
+
+          const mapped = rawTorrents.map((torrent) => {
+            const matched =
+              library.length > 0
+                ? findMatchingMovie(torrent.name, library)
+                : null;
+            return mapQbittorrentTorrent(
+              torrent,
+              matched
+                ? { tmdbId: matched.tmdb_id, title: matched.movie.title }
+                : null
+            );
+          });
+
+          const payload: TorrentsStatusResponse = {
+            enabled: true,
+            torrents: sortTorrentProgressItems(mapped),
+            error: null,
+          };
+          sendJson(res, 200, payload);
+        } catch (err) {
+          const rawMessage = err instanceof Error ? err.message : String(err);
+          const isUnreachable =
+            err instanceof Error &&
+            (err.name === 'TimeoutError' ||
+              err.name === 'AbortError' ||
+              /fetch failed|ECONNREFUSED|ENOTFOUND|EHOSTUNREACH/i.test(
+                rawMessage
+              ));
+          const friendlyError = isUnreachable
+            ? 'No se pudo conectar con qBittorrent. Verifica que esté abierto y con la WebUI activada.'
+            : rawMessage;
+          const errorPayload: TorrentsStatusResponse = {
+            enabled: true,
+            torrents: [],
+            error: friendlyError,
+          };
+          sendJson(res, 200, errorPayload);
+        }
         return;
       }
 

@@ -135,7 +135,7 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **Objetivo:** Crear migración aditiva `supabase/migrations/0003_realtime_publication.sql` para asegurar que `user_movies` y `lists` estén en `supabase_realtime`, e implementar hooks de suscripción `postgres_changes` (filtrados por `user_id` y con debounce ~300ms) en `apps/web` y `apps/mobile` para refrescar Dashboard, Biblioteca, Listas e Historial/Descargas automáticamente sin recargar.
   - **Archivos:** `supabase/migrations/0003_realtime_publication.sql`, `apps/web/src/hooks/useRealtimeSync.ts`, `apps/mobile/src/hooks/useRealtimeSync.ts`, pantallas principales de ambas apps.
   - **DoD:** `npm run typecheck` y `npm run test` en verde, con limpieza de canales al desmontar.
-- [ ] **T-28: Progreso de Descargas de qBittorrent en Móvil (`packages/shared` + `tools/vlc-remote` + `apps/mobile`)**
+- [x] **T-28: Progreso de Descargas de qBittorrent en Móvil (`packages/shared` + `tools/vlc-remote` + `apps/mobile`)**
   - **Objetivo:** Definir `TorrentProgressItem` en `packages/shared/src/types/vlc.ts`, exponer `GET /torrents` en `tools/vlc-remote` (leyendo qBittorrent WebUI API v2 si `QBITTORRENT_URL` está configurado en `.env`, o devolviendo `{ enabled: false, torrents: [] }` si no) y mostrar en la pantalla **Remoto** de `apps/mobile` el listado de descargas activas/recientes con progreso `%` y velocidad.
   - **Archivos:** `packages/shared/src/types/vlc.ts`, `packages/shared/src/index.ts`, `tools/vlc-remote/.env.example`, `tools/vlc-remote/src/qbittorrent.ts`, `tools/vlc-remote/src/server.ts`, `apps/mobile/src/lib/vlcClient.ts`, `apps/mobile/src/app/(tabs)/remote.tsx`.
   - **DoD:** `npm run typecheck` y `npm run test` en verde.

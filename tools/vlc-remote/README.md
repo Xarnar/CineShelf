@@ -39,6 +39,11 @@ CINESHELF_PASSWORD=tu-password
 
 ENABLE_POWER_CONTROLS=true
 AUTO_DISPLAY_SWITCH=false
+
+# Opcional: integración con qBittorrent WebUI API v2
+QBITTORRENT_URL=http://127.0.0.1:8080
+QBITTORRENT_USERNAME=admin
+QBITTORRENT_PASSWORD=
 ```
 
 ### Variables importantes
@@ -49,6 +54,7 @@ AUTO_DISPLAY_SWITCH=false
 - **`VLC_HTTP_PORT`** (por defecto `8081`): Puerto local (`127.0.0.1`) que usa VLC para su API HTTP interna. Se recomienda `8081` para no chocar con qBittorrent (`8080`).
 - **`ENABLE_POWER_CONTROLS`**: Ponlo en `false` si quieres deshabilitar los endpoints de suspensión y apagado del PC.
 - **`AUTO_DISPLAY_SWITCH`**: Si está en `true`, al iniciar reproducción vía `POST /play` cambiará automáticamente la pantalla a modo `external` (`displayswitch.exe /external`).
+- **`QBITTORRENT_URL`**, **`QBITTORRENT_USERNAME`**, **`QBITTORRENT_PASSWORD`** *(opcionales)*: Si configuras `QBITTORRENT_URL` (ej. `http://127.0.0.1:8080`), el endpoint `GET /torrents` consultará la WebUI API v2 de qBittorrent (compatible con v5.2+) para mostrar el progreso de descargas en tiempo real desde la app móvil. Si `QBITTORRENT_URL` se deja vacío, la función queda desactivada sin errores.
 
 ---
 
@@ -97,6 +103,7 @@ Todos los endpoints excepto `GET /health` requieren el header `X-Remote-Token: <
 | `GET` | `/status` | Estado en vivo de VLC (`VlcPlaybackStatus` + `matchedTmdbId`) |
 | `GET` | `/library` | Películas locales emparejadas con Supabase (`?refresh=1` para refrescar caché) |
 | `GET` | `/files?dir=...` | Explorador seguro de carpetas y subtítulos dentro de `MEDIA_DIRS` |
+| `GET` | `/torrents` | Progreso en vivo de descargas de qBittorrent (`TorrentsStatusResponse`, opcional) |
 | `POST` | `/play` | Reproduce por `{ "path", "fullscreen?" }` o `{ "tmdbId", "fullscreen?" }` |
 | `POST` | `/command` | Envía cualquier `VlcCommandRequest` (play, pause, seek, volumen, pistas, subtítulos, delays) |
 | `POST` | `/system/display` | Cambia modo de pantalla (`external`, `extend`, `internal`, `clone`) |

@@ -442,6 +442,17 @@ export class MediaLibraryService {
     return refreshed.find((item) => item.tmdbId === tmdbId) ?? null;
   }
 
+  async getLoadedLibrary(): Promise<UserMovieWithDetails[]> {
+    if (this.cachedLibrary.length === 0 && this.supabase && this.userId) {
+      try {
+        this.cachedLibrary = await this.fetchSupabaseLibrary();
+      } catch {
+        return [];
+      }
+    }
+    return this.cachedLibrary;
+  }
+
   async findMatchedTmdbIdForFilename(
     filename: string | null
   ): Promise<number | null> {

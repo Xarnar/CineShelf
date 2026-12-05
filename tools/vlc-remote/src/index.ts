@@ -1,5 +1,6 @@
 import os from 'node:os';
 import { MediaLibraryService } from './media.ts';
+import { QbittorrentClient } from './qbittorrent.ts';
 import { createRemoteServer } from './server.ts';
 import { VlcClient } from './vlc.ts';
 
@@ -16,6 +17,9 @@ interface RemoteAgentConfig {
   cineshelfPassword?: string;
   enablePowerControls: boolean;
   autoDisplaySwitch: boolean;
+  qbittorrentUrl?: string;
+  qbittorrentUsername: string;
+  qbittorrentPassword: string;
 }
 
 function getRequiredEnv(name: string): string {
@@ -70,6 +74,9 @@ function loadConfig(): RemoteAgentConfig {
     cineshelfPassword: process.env.CINESHELF_PASSWORD?.trim() || undefined,
     enablePowerControls: parseBoolean(process.env.ENABLE_POWER_CONTROLS, true),
     autoDisplaySwitch: parseBoolean(process.env.AUTO_DISPLAY_SWITCH, false),
+    qbittorrentUrl: process.env.QBITTORRENT_URL?.trim() || undefined,
+    qbittorrentUsername: process.env.QBITTORRENT_USERNAME?.trim() || 'admin',
+    qbittorrentPassword: process.env.QBITTORRENT_PASSWORD ?? '',
   };
 }
 
@@ -112,12 +119,21 @@ async function main(): Promise<void> {
     httpPassword: config.vlcHttpPassword,
   });
 
+  const qbittorrentClient = config.qbittorrentUrl
+    ? new QbittorrentClient({
+        baseUrl: config.qbittorrentUrl,
+        username: config.qbittorrentUsername,
+        password: config.qbittorrentPassword,
+      })
+    : null;
+
   const server = createRemoteServer({
     remoteToken: config.remoteToken,
     enablePowerControls: config.enablePowerControls,
     autoDisplaySwitch: config.autoDisplaySwitch,
     vlcClient,
     mediaService,
+    qbittorrentClient,
   });
 
   server.listen(config.remotePort, '0.0.0.0', () => {
@@ -143,7 +159,7 @@ async function main(): Promise<void> {
     }
 
     console.log(
-      `VLC HTTP API local: http://127.0.0.1:${config.vlcHttpPort} | Controles energía: ${config.enablePowerControls ? 'activos' : 'desactivados'} | Auto HDMI: ${config.autoDisplaySwitch ? 'activo' : 'desactivado'}`
+      `VLC HTTP API local: http://127.0.0.1:${config.vlcHttpPort} | Controles energía: ${config.enablePowerControls ? 'activos' : 'desactivados'} | Auto HDMI: ${config.autoDisplaySwitch ? 'activo' : 'desactivado'} | qBittorrent: ${config.qbittorrentUrl ? config.qbittorrentUrl : 'desactivado'}`
     );
     console.log('Pulsa Ctrl+C para detener.');
   });

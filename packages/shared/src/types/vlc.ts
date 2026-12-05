@@ -112,3 +112,24 @@ export interface WindowsPowerRequest {
   action: WindowsPowerAction;
   delaySeconds?: number;
 }
+
+/** Live qBittorrent download item exposed by the local VLC remote agent. */
+export interface TorrentProgressItem {
+  hash: string;
+  name: string;
+  state: string;
+  /** Normalized download progress between 0 and 1. */
+  progress: number;
+  sizeBytes: number;
+  downloadSpeedBytesPerSec: number;
+  etaSeconds: number;
+  matchedTmdbId?: number | null;
+  matchedTitle?: string | null;
+}
+
+/** Response payload for `GET /torrents` on the local VLC remote agent. */
+export interface TorrentsStatusResponse {
+  enabled: boolean;
+  torrents: TorrentProgressItem[];
+  error?: string | null;
+}

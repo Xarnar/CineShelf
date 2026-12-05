@@ -87,6 +87,8 @@ export type {
   LocalDirectoryListing,
   LocalMediaFile,
   MatchedMovieMedia,
+  TorrentProgressItem,
+  TorrentsStatusResponse,
   VlcCommandRequest,
   VlcPlaybackState,
   VlcPlaybackStatus,

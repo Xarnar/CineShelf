@@ -4,6 +4,8 @@ import {
   type LocalDirectoryListing,
   type LocalMediaFile,
   type MatchedMovieMedia,
+  type TorrentProgressItem,
+  type TorrentsStatusResponse,
   type VlcCommandRequest,
   type VlcPlaybackState,
   type VlcPlaybackStatus,
@@ -33,6 +35,7 @@ import {
   DEFAULT_VLC_PORT,
   getLibrary,
   getStatus,
+  getTorrents,
   getVlcConfig,
   isVlcConfigReady,
   listFiles,
@@ -48,7 +51,7 @@ import {
 } from '@/lib/vlcClient';
 import { useAuth } from '@/providers/AuthProvider';
 
-type RemoteSection = 'controls' | 'library' | 'files';
+type RemoteSection = 'controls' | 'library' | 'files' | 'downloads';
 
 interface ConfirmState {
   title: string;
@@ -80,6 +83,7 @@ interface TrackedPlayback {
 const SPEED_OPTIONS = [1.0, 1.25, 1.5] as const;
 const MAX_VOLUME = 200;
 const POLL_INTERVAL_MS = 1000;
+const TORRENTS_POLL_INTERVAL_MS = 3000;
 const WATCH_SUGGESTION_ACTIVE_THRESHOLD = 0.9;
 const WATCH_SUGGESTION_STOPPED_THRESHOLD = 0.85;
 
@@ -111,6 +115,94 @@ function formatDelay(seconds: number): string {
   const rounded = Math.round(safe * 10) / 10;
   const sign = rounded > 0 ? '+' : '';
   return `${sign}${rounded.toFixed(1)}s`;
+}
+
+function formatDownloadSpeed(bytesPerSec: number): string {
+  if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) {
+    return '0 KB/s';
+  }
+  if (bytesPerSec >= 1024 ** 2) {
+    return `${(bytesPerSec / 1024 ** 2).toFixed(2)} MB/s`;
+  }
+  return `${Math.max(1, Math.round(bytesPerSec / 1024))} KB/s`;
+}
+
+function formatEta(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds >= 8640000) {
+    return '—';
+  }
+  const safe = Math.floor(seconds);
+  if (safe < 60) {
+    return `${safe}s`;
+  }
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  if (safe < 3600) {
+    return `${mins}m ${secs}s`;
+  }
+  const hrs = Math.floor(safe / 3600);
+  const remMins = Math.floor((safe % 3600) / 60);
+  if (safe < 86400) {
+    return `${hrs}h ${remMins}m`;
+  }
+  const days = Math.floor(safe / 86400);
+  const remHrs = Math.floor((safe % 86400) / 3600);
+  return `${days}d ${remHrs}h`;
+}
+
+type TorrentBadgeTone = 'active' | 'success' | 'paused' | 'error' | 'muted';
+
+function getTorrentStateInfo(
+  state: string,
+  progress: number
+): { label: string; tone: TorrentBadgeTone } {
+  switch (state.trim().toLowerCase()) {
+    case 'downloading':
+    case 'forceddl':
+      return { label: 'Descargando', tone: 'active' };
+    case 'metadl':
+    case 'forcedmetadl':
+      return { label: 'Metadatos', tone: 'active' };
+    case 'moving':
+      return { label: 'Moviendo', tone: 'active' };
+    case 'stalleddl':
+      return { label: 'En espera', tone: 'paused' };
+    case 'queueddl':
+      return { label: 'En cola', tone: 'muted' };
+    case 'checkingdl':
+    case 'checkingup':
+    case 'checkingresumedata':
+      return { label: 'Comprobando', tone: 'muted' };
+    case 'allocating':
+      return { label: 'Asignando', tone: 'muted' };
+    case 'pauseddl':
+    case 'stoppeddl':
+      return { label: 'Pausado', tone: 'paused' };
+    case 'uploading':
+    case 'forcedup':
+    case 'stalledup':
+    case 'queuedup':
+    case 'pausedup':
+    case 'stoppedup':
+      return { label: 'Completado', tone: 'success' };
+    case 'error':
+    case 'missingfiles':
+      return { label: 'Error', tone: 'error' };
+    default:
+      return progress >= 1
+        ? { label: 'Completado', tone: 'success' }
+        : { label: state || 'Desconocido', tone: 'muted' };
+  }
+}
+
+function isTorrentDownloading(item: TorrentProgressItem): boolean {
+  const normalized = item.state.trim().toLowerCase();
+  return (
+    normalized === 'downloading' ||
+    normalized === 'forceddl' ||
+    normalized === 'metadl' ||
+    normalized === 'forcedmetadl'
+  );
 }
 
 interface TouchSliderProps {
@@ -258,6 +350,14 @@ export default function RemoteScreen() {
     useState<LocalDirectoryListing | null>(null);
   const [isLoadingFiles, setIsLoadingFiles] = useState(false);
   const [filesError, setFilesError] = useState<string | null>(null);
+
+  // qBittorrent PC downloads state
+  const [torrentsResponse, setTorrentsResponse] =
+    useState<TorrentsStatusResponse | null>(null);
+  const [isLoadingTorrents, setIsLoadingTorrents] = useState(false);
+  const [torrentsError, setTorrentsError] = useState<string | null>(null);
+  const isPollingTorrentsRef = useRef(false);
+  const hasLoadedTorrentsRef = useRef(false);
 
   // UI feedback & confirm modal
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
@@ -595,6 +695,35 @@ export default function RemoteScreen() {
     [config]
   );
 
+  const loadTorrents = useCallback(
+    async (silent = false) => {
+      if (!isVlcConfigReady(config)) return;
+      if (isPollingTorrentsRef.current) return;
+      isPollingTorrentsRef.current = true;
+      if (!silent) {
+        setIsLoadingTorrents(true);
+      }
+      setTorrentsError(null);
+      try {
+        const next = await getTorrents(config);
+        setTorrentsResponse(next);
+        hasLoadedTorrentsRef.current = true;
+      } catch (err) {
+        setTorrentsError(
+          err instanceof Error
+            ? err.message
+            : 'No se pudo consultar el estado de qBittorrent en el PC.'
+        );
+      } finally {
+        isPollingTorrentsRef.current = false;
+        if (!silent) {
+          setIsLoadingTorrents(false);
+        }
+      }
+    },
+    [config]
+  );
+
   // Lazy-load Library or Files when switching tabs
   useEffect(() => {
     if (!isVlcConfigReady(config) || showSettings) return;
@@ -615,6 +744,27 @@ export default function RemoteScreen() {
     loadLibrary,
     showSettings,
   ]);
+
+  // Poll qBittorrent downloads every 3s while on Descargas PC tab
+  useEffect(() => {
+    if (
+      !isFocused ||
+      activeSection !== 'downloads' ||
+      !isVlcConfigReady(config) ||
+      showSettings
+    ) {
+      return;
+    }
+
+    void loadTorrents(hasLoadedTorrentsRef.current);
+    const interval = setInterval(() => {
+      void loadTorrents(true);
+    }, TORRENTS_POLL_INTERVAL_MS);
+
+    return () => {
+      clearInterval(interval);
+    };
+  }, [activeSection, config, isFocused, loadTorrents, showSettings]);
 
   const handleSaveAndTest = useCallback(async () => {
     const cleanHost = normalizeHost(hostInput);
@@ -655,6 +805,9 @@ export default function RemoteScreen() {
       setShowSettings(false);
       setLibraryItems([]);
       setDirectoryListing(null);
+      setTorrentsResponse(null);
+      setTorrentsError(null);
+      hasLoadedTorrentsRef.current = false;
       showBanner('success', `Conectado a ${saved.host}:${saved.port}`);
     } catch (err) {
       const message =
@@ -1112,13 +1265,14 @@ export default function RemoteScreen() {
         </ScrollView>
       ) : (
         <>
-          {/* Segmented Tabs: Mando | Biblioteca PC | Carpetas */}
+          {/* Segmented Tabs: Mando | Biblioteca | Carpetas | Descargas */}
           <View style={styles.segmentedBar}>
             {(
               [
                 { key: 'controls', label: 'Mando', icon: 'game-controller-outline' },
-                { key: 'library', label: 'Biblioteca PC', icon: 'film-outline' },
+                { key: 'library', label: 'Biblioteca', icon: 'film-outline' },
                 { key: 'files', label: 'Carpetas', icon: 'folder-outline' },
+                { key: 'downloads', label: 'Descargas', icon: 'download-outline' },
               ] as const
             ).map((tab) => {
               const active = activeSection === tab.key;
@@ -1134,10 +1288,11 @@ export default function RemoteScreen() {
                 >
                   <Ionicons
                     name={tab.icon}
-                    size={16}
+                    size={15}
                     color={active ? colors.primaryText : colors.textSecondary}
                   />
                   <Text
+                    numberOfLines={1}
                     style={[
                       styles.segmentText,
                       active && styles.segmentTextActive,
@@ -2309,6 +2464,298 @@ export default function RemoteScreen() {
               ) : null}
             </ScrollView>
           ) : null}
+
+          {/* SECTION 4: DESCARGAS PC (qBittorrent) */}
+          {activeSection === 'downloads' ? (
+            <ScrollView
+              contentContainerStyle={styles.scrollContent}
+              refreshControl={
+                <RefreshControl
+                  refreshing={isLoadingTorrents}
+                  onRefresh={() => void loadTorrents(false)}
+                  tintColor={colors.primary}
+                />
+              }
+            >
+              <View style={styles.downloadsHeaderBar}>
+                <View style={styles.flexOne}>
+                  <Text style={styles.cardTitle}>Descargas PC</Text>
+                  <Text style={styles.downloadsSubtitle}>
+                    {torrentsResponse?.enabled
+                      ? (() => {
+                          const total = torrentsResponse.torrents.length;
+                          const activeCount = torrentsResponse.torrents.filter(
+                            isTorrentDownloading
+                          ).length;
+                          if (torrentsResponse.error) {
+                            return 'qBittorrent no disponible en este momento';
+                          }
+                          if (total === 0) {
+                            return 'qBittorrent conectado · Sin torrents';
+                          }
+                          return activeCount > 0
+                            ? `${activeCount} descargando · ${total} en total`
+                            : `${total} torrent${total === 1 ? '' : 's'} en qBittorrent`;
+                        })()
+                      : 'Integración con qBittorrent WebUI API v2'}
+                  </Text>
+                </View>
+
+                <Pressable
+                  onPress={() => void loadTorrents(false)}
+                  disabled={isLoadingTorrents}
+                  style={({ pressed }) => [
+                    styles.refreshIconBtn,
+                    pressed && styles.pressed,
+                  ]}
+                  accessibilityLabel="Refrescar descargas PC"
+                >
+                  {isLoadingTorrents ? (
+                    <ActivityIndicator size="small" color={colors.primary} />
+                  ) : (
+                    <Ionicons
+                      name="refresh-outline"
+                      size={19}
+                      color={colors.text}
+                    />
+                  )}
+                </Pressable>
+              </View>
+
+              {torrentsError ? (
+                <View style={styles.inlineErrorBox}>
+                  <Ionicons
+                    name="alert-circle-outline"
+                    size={16}
+                    color={colors.dangerText}
+                  />
+                  <Text style={styles.inlineErrorText}>{torrentsError}</Text>
+                </View>
+              ) : null}
+
+              {isLoadingTorrents && !torrentsResponse ? (
+                <View style={styles.loadingBlock}>
+                  <ActivityIndicator size="large" color={colors.primary} />
+                </View>
+              ) : null}
+
+              {torrentsResponse && !torrentsResponse.enabled ? (
+                <View style={sharedStyles.card}>
+                  <View style={styles.emptyState}>
+                    <Ionicons
+                      name="cloud-download-outline"
+                      size={36}
+                      color={colors.textMuted}
+                    />
+                    <Text style={styles.emptyTitle}>
+                      qBittorrent no configurado
+                    </Text>
+                    <Text style={styles.emptySubtitle}>
+                      Añade <Text style={styles.codeInline}>QBITTORRENT_URL</Text>{' '}
+                      (y credenciales si aplica) en{' '}
+                      <Text style={styles.codeInline}>tools/vlc-remote/.env</Text>{' '}
+                      y reinicia el agente PC para ver el progreso de tus descargas en
+                      tiempo real.
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
+
+              {torrentsResponse?.enabled && torrentsResponse.error ? (
+                <View style={styles.offlineCard}>
+                  <Ionicons
+                    name="warning-outline"
+                    size={22}
+                    color={colors.dangerText}
+                  />
+                  <View style={styles.flexOne}>
+                    <Text style={styles.offlineTitle}>
+                      Sin conexión con qBittorrent
+                    </Text>
+                    <Text style={styles.offlineMessage}>
+                      {torrentsResponse.error}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => void loadTorrents(false)}
+                    style={({ pressed }) => [
+                      styles.retryChip,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.retryChipText}>Reintentar</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {torrentsResponse?.enabled &&
+              !torrentsResponse.error &&
+              torrentsResponse.torrents.length === 0 ? (
+                <View style={styles.emptyState}>
+                  <Ionicons
+                    name="checkmark-done-circle-outline"
+                    size={36}
+                    color={colors.textMuted}
+                  />
+                  <Text style={styles.emptyTitle}>Sin descargas activas</Text>
+                  <Text style={styles.emptySubtitle}>
+                    No hay torrents listados en qBittorrent en este momento.
+                  </Text>
+                </View>
+              ) : null}
+
+              {torrentsResponse?.enabled &&
+              !torrentsResponse.error &&
+              torrentsResponse.torrents.length > 0 ? (
+                <View style={styles.listGap}>
+                  {torrentsResponse.torrents.map((torrent) => {
+                    const pct = Math.max(
+                      0,
+                      Math.min(100, Math.round(torrent.progress * 1000) / 10)
+                    );
+                    const stateInfo = getTorrentStateInfo(
+                      torrent.state,
+                      torrent.progress
+                    );
+                    const isCompleted = torrent.progress >= 1;
+
+                    return (
+                      <View key={torrent.hash} style={styles.torrentCard}>
+                        <View style={styles.torrentHeaderRow}>
+                          <View style={styles.flexOne}>
+                            {torrent.matchedTitle && torrent.matchedTmdbId ? (
+                              <Pressable
+                                onPress={() =>
+                                  router.push(`/movie/${torrent.matchedTmdbId}`)
+                                }
+                                style={({ pressed }) => [
+                                  styles.torrentTitleLink,
+                                  pressed && styles.pressed,
+                                ]}
+                              >
+                                <Text
+                                  style={styles.torrentMatchedTitle}
+                                  numberOfLines={2}
+                                >
+                                  {torrent.matchedTitle}
+                                </Text>
+                                <Ionicons
+                                  name="open-outline"
+                                  size={14}
+                                  color={colors.primaryLight}
+                                />
+                              </Pressable>
+                            ) : (
+                              <Text style={styles.torrentName} numberOfLines={2}>
+                                {torrent.name}
+                              </Text>
+                            )}
+                            {torrent.matchedTitle ? (
+                              <Text
+                                style={styles.torrentRawName}
+                                numberOfLines={1}
+                              >
+                                {torrent.name}
+                              </Text>
+                            ) : null}
+                          </View>
+
+                          <View
+                            style={[
+                              styles.torrentStateBadge,
+                              stateInfo.tone === 'active'
+                                ? styles.torrentStateActive
+                                : stateInfo.tone === 'success'
+                                  ? styles.torrentStateSuccess
+                                  : stateInfo.tone === 'error'
+                                    ? styles.torrentStateError
+                                    : styles.torrentStateMuted,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.torrentStateText,
+                                stateInfo.tone === 'active'
+                                  ? styles.torrentStateTextActive
+                                  : stateInfo.tone === 'success'
+                                    ? styles.torrentStateTextSuccess
+                                    : stateInfo.tone === 'error'
+                                      ? styles.torrentStateTextError
+                                      : styles.torrentStateTextMuted,
+                              ]}
+                            >
+                              {stateInfo.label}
+                            </Text>
+                          </View>
+                        </View>
+
+                        {/* Progress bar + percentage */}
+                        <View style={styles.torrentProgressRow}>
+                          <View style={styles.torrentProgressTrack}>
+                            <View
+                              style={[
+                                styles.torrentProgressFill,
+                                {
+                                  width: `${pct}%`,
+                                  backgroundColor: isCompleted
+                                    ? colors.success
+                                    : stateInfo.tone === 'error'
+                                      ? colors.danger
+                                      : colors.primary,
+                                },
+                              ]}
+                            />
+                          </View>
+                          <Text style={styles.torrentPctText}>
+                            {pct % 1 === 0 ? `${pct.toFixed(0)}%` : `${pct.toFixed(1)}%`}
+                          </Text>
+                        </View>
+
+                        {/* Speed, ETA, Size */}
+                        <View style={styles.torrentMetaRow}>
+                          <View style={styles.torrentMetaItem}>
+                            <Ionicons
+                              name="arrow-down-outline"
+                              size={13}
+                              color={
+                                torrent.downloadSpeedBytesPerSec > 0
+                                  ? colors.primaryLight
+                                  : colors.textMuted
+                              }
+                            />
+                            <Text style={styles.torrentMetaText}>
+                              {formatDownloadSpeed(
+                                torrent.downloadSpeedBytesPerSec
+                              )}
+                            </Text>
+                          </View>
+
+                          {!isCompleted ? (
+                            <View style={styles.torrentMetaItem}>
+                              <Ionicons
+                                name="time-outline"
+                                size={13}
+                                color={colors.textMuted}
+                              />
+                              <Text style={styles.torrentMetaText}>
+                                ETA {formatEta(torrent.etaSeconds)}
+                              </Text>
+                            </View>
+                          ) : null}
+
+                          {torrent.sizeBytes > 0 ? (
+                            <Text style={styles.torrentMetaSize}>
+                              {formatFileSize(torrent.sizeBytes)}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </ScrollView>
+          ) : null}
         </>
       )}
 
@@ -2433,7 +2880,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.xs,
+    gap: 4,
+    paddingHorizontal: spacing.xs,
     paddingVertical: spacing.sm,
     borderRadius: radii.md,
     backgroundColor: colors.surface,
@@ -2446,7 +2894,7 @@ const styles = StyleSheet.create({
   },
   segmentText: {
     color: colors.textSecondary,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
   },
   segmentTextActive: {
@@ -3179,6 +3627,137 @@ const styles = StyleSheet.create({
   },
   flexOne: {
     flex: 1,
+  },
+  downloadsHeaderBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  downloadsSubtitle: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  torrentCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  torrentHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  torrentTitleLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  torrentMatchedTitle: {
+    flexShrink: 1,
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  torrentName: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  torrentRawName: {
+    color: colors.textMuted,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  torrentStateBadge: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    borderRadius: radii.full,
+    borderWidth: 1,
+  },
+  torrentStateActive: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primaryBorder,
+  },
+  torrentStateSuccess: {
+    backgroundColor: colors.successSoft,
+    borderColor: colors.successBorder,
+  },
+  torrentStateError: {
+    backgroundColor: colors.dangerSoft,
+    borderColor: colors.dangerBorder,
+  },
+  torrentStateMuted: {
+    backgroundColor: colors.surfaceElevated,
+    borderColor: colors.border,
+  },
+  torrentStateText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  torrentStateTextActive: {
+    color: colors.primaryLight,
+  },
+  torrentStateTextSuccess: {
+    color: colors.successText,
+  },
+  torrentStateTextError: {
+    color: colors.dangerText,
+  },
+  torrentStateTextMuted: {
+    color: colors.textSecondary,
+  },
+  torrentProgressRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  torrentProgressTrack: {
+    flex: 1,
+    height: 8,
+    borderRadius: radii.full,
+    backgroundColor: colors.surfaceElevated,
+    overflow: 'hidden',
+  },
+  torrentProgressFill: {
+    height: 8,
+    borderRadius: radii.full,
+  },
+  torrentPctText: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '800',
+    minWidth: 42,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
+  torrentMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+  },
+  torrentMetaItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  torrentMetaText: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  torrentMetaSize: {
+    color: colors.textMuted,
+    fontSize: 12,
+    marginLeft: 'auto',
+    fontVariant: ['tabular-nums'],
   },
   watchSuggestionCard: {
     backgroundColor: colors.surface,
