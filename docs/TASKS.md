@@ -124,7 +124,7 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **Objetivo:** Habilitar tráfico HTTP local en Android (`usesCleartextTraffic` en `apps/mobile/app.json`) y crear la tab/pantalla **Remoto** con configuración de conexión PC (`AsyncStorage`), selector de películas emparejadas y explorador de carpetas, mando en vivo (progreso, play/pausa, stop, `±10s`/`±30s`, fullscreen, velocidad, volumen/mute, pistas de audio, subtítulos/externos/delay) y panel PC/TV (HDMI `Solo TV` / `Extender` / `Solo PC` y `Suspender` / `Apagar PC` con `ConfirmModal`).
   - **Archivos:** `apps/mobile/app.json`, `apps/mobile/src/app/(tabs)/_layout.tsx`, `apps/mobile/src/app/(tabs)/remote.tsx`, `apps/mobile/src/lib/vlcClient.ts`.
   - **DoD:** `npm run typecheck --workspace=@cineshelf/mobile` en verde y flujo completo operativo en LAN.
-- [ ] **T-26: Integración "▶ Ver en VLC" en Ficha + Auto-sugerencia de Vista (`apps/mobile`)**
+- [x] **T-26: Integración "▶ Ver en VLC" en Ficha + Auto-sugerencia de Vista (`apps/mobile`)**
   - **Objetivo:** Mostrar botón **"▶ Ver en VLC"** en `apps/mobile/src/app/movie/[id].tsx` cuando la película coincida con un archivo local en el agente PC, y ofrecer marcarla como `vista` y puntuarla cuando alcance ≥ 90% de reproducción o se detenga cerca del final.
   - **Archivos:** `apps/mobile/src/app/movie/[id].tsx`, `apps/mobile/src/app/(tabs)/remote.tsx`.
   - **DoD:** `npm run typecheck --workspace=@cineshelf/mobile` en verde y flujo directo ficha → VLC → registro en biblioteca/historial.

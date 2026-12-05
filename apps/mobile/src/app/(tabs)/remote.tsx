@@ -1,15 +1,17 @@
 import {
   getTmdbImageUrl,
+  RATING_STEPS,
   type LocalDirectoryListing,
   type LocalMediaFile,
   type MatchedMovieMedia,
   type VlcCommandRequest,
+  type VlcPlaybackState,
   type VlcPlaybackStatus,
   type WindowsDisplayMode,
   type WindowsPowerAction,
 } from '@cineshelf/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -24,6 +26,7 @@ import {
   View,
 } from 'react-native';
 import { ConfirmModal } from '@/components/ConfirmModal';
+import { supabase } from '@/lib/supabase';
 import { colors, radii, sharedStyles, spacing } from '@/lib/theme';
 import {
   checkHealth,
@@ -43,6 +46,7 @@ import {
   setDisplayMode,
   type VlcConnectionConfig,
 } from '@/lib/vlcClient';
+import { useAuth } from '@/providers/AuthProvider';
 
 type RemoteSection = 'controls' | 'library' | 'files';
 
@@ -59,9 +63,25 @@ interface FeedbackBanner {
   message: string;
 }
 
+interface WatchSuggestion {
+  sessionKey: string;
+  tmdbId: number;
+  title: string;
+}
+
+interface TrackedPlayback {
+  sessionKey: string;
+  tmdbId: number;
+  title: string;
+  maxPosition: number;
+  lastState: VlcPlaybackState;
+}
+
 const SPEED_OPTIONS = [1.0, 1.25, 1.5] as const;
 const MAX_VOLUME = 200;
 const POLL_INTERVAL_MS = 1000;
+const WATCH_SUGGESTION_ACTIVE_THRESHOLD = 0.9;
+const WATCH_SUGGESTION_STOPPED_THRESHOLD = 0.85;
 
 function formatDuration(seconds: number): string {
   const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
@@ -198,6 +218,9 @@ function TouchSlider({
 }
 
 export default function RemoteScreen() {
+  const { user } = useAuth();
+  const router = useRouter();
+
   const [config, setConfig] = useState<VlcConnectionConfig | null>(null);
   const [configLoaded, setConfigLoaded] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -241,8 +264,16 @@ export default function RemoteScreen() {
   const [confirmModal, setConfirmModal] = useState<ConfirmState | null>(null);
   const [isConfirmLoading, setIsConfirmLoading] = useState(false);
 
+  // Auto-suggestion to mark movie as watched
+  const [watchSuggestion, setWatchSuggestion] =
+    useState<WatchSuggestion | null>(null);
+  const [suggestionRating, setSuggestionRating] = useState<number | null>(null);
+  const [isMarkingWatched, setIsMarkingWatched] = useState(false);
+
   const isPollingRef = useRef(false);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const playbackTrackRef = useRef<TrackedPlayback | null>(null);
+  const dismissedSuggestionKeysRef = useRef<Set<string>>(new Set());
 
   const showBanner = useCallback(
     (type: FeedbackBanner['type'], message: string) => {
@@ -332,6 +363,195 @@ export default function RemoteScreen() {
       clearInterval(interval);
     };
   }, [config, isFocused, pollStatus, showSettings]);
+
+  // Reset selected quick rating when suggestion changes
+  useEffect(() => {
+    setSuggestionRating(null);
+  }, [watchSuggestion?.sessionKey]);
+
+  // Monitor VLC playback progress to suggest marking movie as watched
+  useEffect(() => {
+    if (!status) return;
+
+    const matchedTmdbId =
+      typeof status.matchedTmdbId === 'number' &&
+      Number.isFinite(status.matchedTmdbId)
+        ? status.matchedTmdbId
+        : null;
+    const position = Number.isFinite(status.position) ? status.position : 0;
+
+    if (status.state === 'playing' || status.state === 'paused') {
+      if (matchedTmdbId === null) {
+        return;
+      }
+
+      const title =
+        status.title?.trim() || status.filename?.trim() || 'Película actual';
+      const sessionKey = `${matchedTmdbId}:${status.filename ?? status.title ?? ''}`;
+      const prev = playbackTrackRef.current;
+
+      if (!prev || prev.sessionKey !== sessionKey) {
+        playbackTrackRef.current = {
+          sessionKey,
+          tmdbId: matchedTmdbId,
+          title,
+          maxPosition: position,
+          lastState: status.state,
+        };
+      } else {
+        prev.maxPosition = Math.max(prev.maxPosition, position);
+        prev.lastState = status.state;
+        prev.title = title;
+      }
+
+      if (
+        position >= WATCH_SUGGESTION_ACTIVE_THRESHOLD &&
+        !dismissedSuggestionKeysRef.current.has(sessionKey)
+      ) {
+        setWatchSuggestion((current) =>
+          current?.sessionKey === sessionKey
+            ? current
+            : { sessionKey, tmdbId: matchedTmdbId, title }
+        );
+      }
+      return;
+    }
+
+    // status.state === 'stopped'
+    const prev = playbackTrackRef.current;
+    if (
+      prev &&
+      (prev.lastState === 'playing' || prev.lastState === 'paused') &&
+      prev.maxPosition >= WATCH_SUGGESTION_STOPPED_THRESHOLD &&
+      !dismissedSuggestionKeysRef.current.has(prev.sessionKey)
+    ) {
+      const { sessionKey, tmdbId, title } = prev;
+      setWatchSuggestion((current) =>
+        current?.sessionKey === sessionKey
+          ? current
+          : { sessionKey, tmdbId, title }
+      );
+    }
+
+    if (prev) {
+      prev.lastState = 'stopped';
+    }
+  }, [status]);
+
+  const handleDismissWatchSuggestion = useCallback(() => {
+    if (watchSuggestion) {
+      dismissedSuggestionKeysRef.current.add(watchSuggestion.sessionKey);
+    }
+    setWatchSuggestion(null);
+  }, [watchSuggestion]);
+
+  const handleOpenSuggestedMovie = useCallback(() => {
+    if (!watchSuggestion) return;
+    dismissedSuggestionKeysRef.current.add(watchSuggestion.sessionKey);
+    const targetTmdbId = watchSuggestion.tmdbId;
+    setWatchSuggestion(null);
+    router.push(`/movie/${targetTmdbId}`);
+  }, [router, watchSuggestion]);
+
+  const handleMarkSuggestedWatched = useCallback(async () => {
+    if (!watchSuggestion || isMarkingWatched) return;
+    if (!user) {
+      showBanner('error', 'Inicia sesión para actualizar tu biblioteca.');
+      return;
+    }
+
+    setIsMarkingWatched(true);
+    try {
+      const { data: existing, error: fetchError } = await supabase
+        .from('user_movies')
+        .select('id, tmdb_id, status, rating, rewatch_count, watched_at, notes')
+        .eq('user_id', user.id)
+        .eq('tmdb_id', watchSuggestion.tmdbId)
+        .maybeSingle();
+
+      if (fetchError) {
+        throw new Error(fetchError.message);
+      }
+
+      if (!existing) {
+        showBanner(
+          'info',
+          'Esta película no está en tu biblioteca. Ábrela en la ficha para añadirla.'
+        );
+        router.push(`/movie/${watchSuggestion.tmdbId}`);
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const isRewatch = existing.status === 'watched';
+      const nextRating =
+        suggestionRating !== null ? suggestionRating : existing.rating;
+      const nextRewatchCount = isRewatch
+        ? (existing.rewatch_count ?? 0) + 1
+        : (existing.rewatch_count ?? 0);
+      const nextWatchedAt = isRewatch
+        ? nowIso
+        : (existing.watched_at ?? nowIso);
+
+      const { error: updateError } = await supabase
+        .from('user_movies')
+        .update({
+          status: 'watched',
+          rating: nextRating,
+          watched_at: nextWatchedAt,
+          rewatch_count: nextRewatchCount,
+        })
+        .eq('id', existing.id)
+        .eq('user_id', user.id);
+
+      if (updateError) {
+        throw new Error(updateError.message);
+      }
+
+      const { error: historyError } = await supabase
+        .from('watch_history')
+        .insert({
+          user_id: user.id,
+          user_movie_id: existing.id,
+          tmdb_id: existing.tmdb_id,
+          event_type: isRewatch ? 'rewatched' : 'watched',
+          rating_at_time: nextRating,
+          notes: existing.notes ?? null,
+          watched_at: nowIso,
+        });
+
+      if (historyError) {
+        throw new Error(historyError.message);
+      }
+
+      dismissedSuggestionKeysRef.current.add(watchSuggestion.sessionKey);
+      const ratingSuffix =
+        suggestionRating !== null ? ` (${suggestionRating.toFixed(1)} ★)` : '';
+      showBanner(
+        'success',
+        isRewatch
+          ? `Revisionado registrado para "${watchSuggestion.title}"${ratingSuffix}`
+          : `"${watchSuggestion.title}" marcada como vista${ratingSuffix}`
+      );
+      setWatchSuggestion(null);
+    } catch (err) {
+      showBanner(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'No se pudo marcar la película como vista.'
+      );
+    } finally {
+      setIsMarkingWatched(false);
+    }
+  }, [
+    isMarkingWatched,
+    router,
+    showBanner,
+    suggestionRating,
+    user,
+    watchSuggestion,
+  ]);
 
   const loadLibrary = useCallback(
     async (refresh = false) => {
@@ -960,6 +1180,120 @@ export default function RemoteScreen() {
                   >
                     <Text style={styles.retryChipText}>Reintentar</Text>
                   </Pressable>
+                </View>
+              ) : null}
+
+              {/* Auto-suggestion: Mark movie as watched & rate */}
+              {watchSuggestion ? (
+                <View style={styles.watchSuggestionCard}>
+                  <View style={styles.watchSuggestionHeader}>
+                    <View style={styles.watchSuggestionTitleRow}>
+                      <Ionicons
+                        name="checkmark-done-circle-outline"
+                        size={20}
+                        color={colors.primaryLight}
+                      />
+                      <Text style={styles.watchSuggestionTitle}>
+                        ¿Terminaste de verla? Marcar como vista y puntuar
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={handleDismissWatchSuggestion}
+                      hitSlop={8}
+                      style={({ pressed }) => [
+                        styles.watchSuggestionCloseBtn,
+                        pressed && styles.pressed,
+                      ]}
+                      accessibilityLabel="Descartar sugerencia"
+                    >
+                      <Ionicons
+                        name="close"
+                        size={18}
+                        color={colors.textSecondary}
+                      />
+                    </Pressable>
+                  </View>
+
+                  <Text style={styles.watchSuggestionMovie} numberOfLines={2}>
+                    {watchSuggestion.title}
+                  </Text>
+
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.watchSuggestionRatingRow}
+                  >
+                    {RATING_STEPS.map((step) => {
+                      const active = suggestionRating === step;
+                      return (
+                        <Pressable
+                          key={step}
+                          onPress={() =>
+                            setSuggestionRating((prev) =>
+                              prev === step ? null : step
+                            )
+                          }
+                          disabled={isMarkingWatched}
+                          style={({ pressed }) => [
+                            styles.watchSuggestionRatingChip,
+                            active && styles.watchSuggestionRatingChipActive,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.watchSuggestionRatingText,
+                              active && styles.watchSuggestionRatingTextActive,
+                            ]}
+                          >
+                            {step % 1 === 0 ? `${step}.0` : String(step)} ★
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+
+                  <View style={styles.watchSuggestionActions}>
+                    <Pressable
+                      onPress={() => void handleMarkSuggestedWatched()}
+                      disabled={isMarkingWatched}
+                      style={({ pressed }) => [
+                        styles.watchSuggestionPrimaryBtn,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      {isMarkingWatched ? (
+                        <ActivityIndicator
+                          size="small"
+                          color={colors.primaryText}
+                        />
+                      ) : (
+                        <>
+                          <Ionicons
+                            name="checkmark-outline"
+                            size={16}
+                            color={colors.primaryText}
+                          />
+                          <Text style={styles.watchSuggestionPrimaryText}>
+                            Marcar vista
+                          </Text>
+                        </>
+                      )}
+                    </Pressable>
+
+                    <Pressable
+                      onPress={handleOpenSuggestedMovie}
+                      disabled={isMarkingWatched}
+                      style={({ pressed }) => [
+                        styles.watchSuggestionSecondaryBtn,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text style={styles.watchSuggestionSecondaryText}>
+                        Ir a ficha / Puntuar
+                      </Text>
+                    </Pressable>
+                  </View>
                 </View>
               ) : null}
 
@@ -2845,6 +3179,102 @@ const styles = StyleSheet.create({
   },
   flexOne: {
     flex: 1,
+  },
+  watchSuggestionCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  watchSuggestionHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  watchSuggestionTitleRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  watchSuggestionTitle: {
+    flex: 1,
+    color: colors.primaryLight,
+    fontSize: 13,
+    fontWeight: '800',
+    lineHeight: 18,
+  },
+  watchSuggestionCloseBtn: {
+    padding: 2,
+  },
+  watchSuggestionMovie: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  watchSuggestionRatingRow: {
+    gap: spacing.xs,
+    paddingVertical: 2,
+  },
+  watchSuggestionRatingChip: {
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.sm,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 6,
+  },
+  watchSuggestionRatingChipActive: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primary,
+  },
+  watchSuggestionRatingText: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  watchSuggestionRatingTextActive: {
+    color: colors.primaryLight,
+  },
+  watchSuggestionActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  watchSuggestionPrimaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    backgroundColor: colors.primary,
+    borderRadius: radii.md,
+    paddingVertical: spacing.sm + 2,
+    paddingHorizontal: spacing.md,
+  },
+  watchSuggestionPrimaryText: {
+    color: colors.primaryText,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  watchSuggestionSecondaryBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingVertical: spacing.sm + 2,
+    paddingHorizontal: spacing.md,
+  },
+  watchSuggestionSecondaryText: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '700',
   },
   disabledOpacity: {
     opacity: 0.45,

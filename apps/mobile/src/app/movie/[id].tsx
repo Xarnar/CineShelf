@@ -8,6 +8,7 @@ import {
   RATING_STEPS,
   REWATCH_INTENT_LABELS,
   type DownloadStatus,
+  type MatchedMovieMedia,
   type Movie,
   type MovieStatus,
   type RewatchIntent,
@@ -15,7 +16,7 @@ import {
   type UserMovieWithDetails,
 } from '@cineshelf/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -31,6 +32,13 @@ import { ConfirmModal } from '@/components/ConfirmModal';
 import { formatRuntime } from '@/lib/library';
 import { supabase } from '@/lib/supabase';
 import { colors, radii, sharedStyles, spacing } from '@/lib/theme';
+import {
+  getLibrary,
+  getVlcConfig,
+  isVlcConfigReady,
+  playTmdbMovie,
+  type VlcConnectionConfig,
+} from '@/lib/vlcClient';
 import { useAuth } from '@/providers/AuthProvider';
 
 interface ModalState {
@@ -44,6 +52,17 @@ interface ModalState {
 
 const MOVIE_STATUS_OPTIONS: MovieStatus[] = ['pending', 'watched', 'abandoned'];
 const REWATCH_OPTIONS: RewatchIntent[] = ['yes', 'neutral', 'no'];
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes >= 1024 ** 3) {
+    return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+  }
+  if (bytes >= 1024 ** 2) {
+    return `${(bytes / 1024 ** 2).toFixed(0)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
 
 export default function MovieDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -62,6 +81,9 @@ export default function MovieDetailScreen() {
   const [error, setError] = useState<string | null>(null);
   const [collection, setCollection] = useState<TmdbCollection | null>(null);
   const [isLoadingCollection, setIsLoadingCollection] = useState(false);
+  const [vlcConfig, setVlcConfig] = useState<VlcConnectionConfig | null>(null);
+  const [vlcMatch, setVlcMatch] = useState<MatchedMovieMedia | null>(null);
+  const [isLaunchingVlc, setIsLaunchingVlc] = useState(false);
 
   // Editable state
   const [status, setStatus] = useState<MovieStatus>('pending');
@@ -207,6 +229,70 @@ export default function MovieDetailScreen() {
   useEffect(() => {
     void loadMovie();
   }, [loadMovie]);
+
+  useEffect(() => {
+    if (!Number.isFinite(tmdbId)) {
+      setVlcMatch(null);
+      setVlcConfig(null);
+      return;
+    }
+
+    let cancelled = false;
+    setVlcMatch(null);
+
+    void (async () => {
+      try {
+        const savedConfig = await getVlcConfig();
+        if (cancelled || !isVlcConfigReady(savedConfig)) {
+          return;
+        }
+        setVlcConfig(savedConfig);
+        const library = await getLibrary(savedConfig, { timeoutMs: 3000 });
+        if (cancelled) return;
+        const match = library.find((item) => item.tmdbId === tmdbId) ?? null;
+        setVlcMatch(match);
+      } catch {
+        if (!cancelled) {
+          setVlcMatch(null);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [tmdbId]);
+
+  const handleWatchInVlc = useCallback(async () => {
+    if (!vlcMatch || isLaunchingVlc) return;
+
+    setIsLaunchingVlc(true);
+    try {
+      const activeConfig = vlcConfig ?? (await getVlcConfig());
+      if (!isVlcConfigReady(activeConfig)) {
+        setModal({
+          title: 'Control remoto sin configurar',
+          message:
+            'Configura la conexión con tu PC en la pestaña Remoto antes de reproducir en VLC.',
+          cancelText: null,
+        });
+        return;
+      }
+      await playTmdbMovie(activeConfig, vlcMatch.tmdbId, true);
+      router.push('/(tabs)/remote' as Href);
+    } catch (err) {
+      setModal({
+        title: 'No se pudo reproducir en VLC',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Verifica que el PC esté encendido, en la misma red Wi-Fi y con el agente VLC activo.',
+        cancelText: null,
+      });
+    } finally {
+      setIsLaunchingVlc(false);
+    }
+  }, [isLaunchingVlc, router, vlcConfig, vlcMatch]);
 
   const activeCollectionId = (entry?.movie ?? previewMovie)?.collection_id ?? null;
 
@@ -507,6 +593,34 @@ export default function MovieDetailScreen() {
           ) : null}
         </View>
       </View>
+
+      {vlcMatch ? (
+        <Pressable
+          onPress={() => void handleWatchInVlc()}
+          disabled={isLaunchingVlc}
+          style={({ pressed }) => [
+            styles.vlcPlayButton,
+            pressed && styles.pressed,
+          ]}
+        >
+          <View style={styles.vlcPlayRow}>
+            {isLaunchingVlc ? (
+              <ActivityIndicator size="small" color={colors.primaryText} />
+            ) : (
+              <Ionicons name="tv-outline" size={18} color={colors.primaryText} />
+            )}
+            <Text style={styles.vlcPlayTitle}>
+              {isLaunchingVlc ? 'Abriendo en VLC...' : '▶ Ver en VLC'}
+            </Text>
+          </View>
+          <Text style={styles.vlcPlayMeta} numberOfLines={1}>
+            {vlcMatch.file.name}
+            {vlcMatch.file.sizeBytes > 0
+              ? ` · ${formatFileSize(vlcMatch.file.sizeBytes)}`
+              : ''}
+          </Text>
+        </Pressable>
+      ) : null}
 
       {movie.genres.length > 0 ? (
         <View style={styles.genresWrap}>
@@ -938,6 +1052,32 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.primaryLight,
     marginTop: 4,
+  },
+  vlcPlayButton: {
+    backgroundColor: colors.primary,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    alignItems: 'center',
+    gap: 4,
+  },
+  vlcPlayRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+  },
+  vlcPlayTitle: {
+    color: colors.primaryText,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  vlcPlayMeta: {
+    color: colors.primaryText,
+    fontSize: 11,
+    fontWeight: '600',
+    opacity: 0.8,
+    maxWidth: '100%',
   },
   keywordsWrap: {
     flexDirection: 'row',
