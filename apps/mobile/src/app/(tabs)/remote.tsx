@@ -9,6 +9,7 @@ import {
   type VlcCommandRequest,
   type VlcPlaybackState,
   type VlcPlaybackStatus,
+  type VlcTrack,
   type WindowsDisplayMode,
   type WindowsPowerAction,
 } from '@cineshelf/shared';
@@ -17,8 +18,10 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   Image,
   type LayoutChangeEvent,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -55,6 +58,14 @@ import {
 import { useAuth } from '@/providers/AuthProvider';
 
 type RemoteSection = 'controls' | 'library' | 'files' | 'downloads';
+type TrackPickerKind = 'audio' | 'subtitle';
+
+interface TrackPickerOption {
+  id: number;
+  label: string;
+  subtitle?: string | null;
+  selected: boolean;
+}
 
 interface ConfirmState {
   title: string;
@@ -118,6 +129,19 @@ function formatDelay(seconds: number): string {
   const rounded = Math.round(safe * 10) / 10;
   const sign = rounded > 0 ? '+' : '';
   return `${sign}${rounded.toFixed(1)}s`;
+}
+
+function formatTrackLabel(track: VlcTrack): string {
+  const name = track.name.trim();
+  const language = track.language?.trim();
+  if (language && !name.toLowerCase().includes(language.toLowerCase())) {
+    return `${name} (${language})`;
+  }
+  return name;
+}
+
+function formatTrackCount(count: number): string {
+  return count === 1 ? '1 disponible' : `${count} disponibles`;
 }
 
 function formatDownloadSpeed(bytesPerSec: number): string {
@@ -312,6 +336,171 @@ function TouchSlider({
   );
 }
 
+interface TrackPickerModalProps {
+  visible: boolean;
+  title: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  options: TrackPickerOption[];
+  countLabel: string;
+  emptyMessage: string;
+  onSelect: (trackId: number) => void;
+  onClose: () => void;
+}
+
+function TrackPickerModal({
+  visible,
+  title,
+  icon,
+  options,
+  countLabel,
+  emptyMessage,
+  onSelect,
+  onClose,
+}: TrackPickerModalProps) {
+  const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    if (!visible) {
+      setSearchQuery('');
+    }
+  }, [visible]);
+
+  const showSearch = options.length >= 6;
+  const filteredOptions = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return options;
+    return options.filter(
+      (option) =>
+        option.label.toLowerCase().includes(query) ||
+        (option.subtitle?.toLowerCase().includes(query) ?? false)
+    );
+  }, [options, searchQuery]);
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View style={styles.trackModalBackdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View style={styles.trackModalCard}>
+          <View style={styles.trackModalHeader}>
+            <View style={styles.trackModalTitleWrap}>
+              <Ionicons name={icon} size={20} color={colors.primary} />
+              <View style={styles.flexOne}>
+                <Text style={styles.trackModalTitle} numberOfLines={1}>
+                  {title}
+                </Text>
+                <Text style={styles.trackModalSubtitle} numberOfLines={1}>
+                  {countLabel}
+                </Text>
+              </View>
+            </View>
+            <Pressable
+              onPress={onClose}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.trackModalCloseBtn,
+                pressed && styles.pressed,
+              ]}
+              accessibilityLabel="Cerrar selector"
+            >
+              <Ionicons name="close" size={20} color={colors.textSecondary} />
+            </Pressable>
+          </View>
+
+          {showSearch ? (
+            <View style={styles.trackModalSearchBox}>
+              <Ionicons
+                name="search-outline"
+                size={16}
+                color={colors.textMuted}
+              />
+              <TextInput
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Buscar idioma o pista..."
+                placeholderTextColor={colors.textMuted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={styles.trackModalSearchInput}
+              />
+              {searchQuery.length > 0 ? (
+                <Pressable
+                  onPress={() => setSearchQuery('')}
+                  hitSlop={8}
+                  accessibilityLabel="Limpiar búsqueda"
+                >
+                  <Ionicons
+                    name="close-circle"
+                    size={16}
+                    color={colors.textMuted}
+                  />
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
+          <FlatList
+            data={filteredOptions}
+            keyExtractor={(item) => String(item.id)}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator
+            style={styles.trackModalFlatList}
+            contentContainerStyle={styles.trackModalListContent}
+            ListEmptyComponent={
+              <View style={styles.trackModalEmpty}>
+                <Text style={styles.trackModalEmptyText}>
+                  {searchQuery.trim()
+                    ? 'No hay pistas que coincidan con tu búsqueda.'
+                    : emptyMessage}
+                </Text>
+              </View>
+            }
+            renderItem={({ item }) => (
+              <Pressable
+                onPress={() => onSelect(item.id)}
+                style={({ pressed }) => [
+                  styles.trackOptionRow,
+                  item.selected && styles.trackOptionRowActive,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <View style={styles.trackOptionTextWrap}>
+                  <Text
+                    style={[
+                      styles.trackOptionLabel,
+                      item.selected && styles.trackOptionLabelActive,
+                    ]}
+                    numberOfLines={2}
+                  >
+                    {item.label}
+                  </Text>
+                  {item.subtitle ? (
+                    <Text style={styles.trackOptionSubtitle} numberOfLines={1}>
+                      {item.subtitle}
+                    </Text>
+                  ) : null}
+                </View>
+                {item.selected ? (
+                  <Ionicons
+                    name="checkmark-circle"
+                    size={20}
+                    color={colors.primary}
+                  />
+                ) : null}
+              </Pressable>
+            )}
+          />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 export default function RemoteScreen() {
   const { user } = useAuth();
   const router = useRouter();
@@ -363,8 +552,10 @@ export default function RemoteScreen() {
   const isPollingTorrentsRef = useRef(false);
   const hasLoadedTorrentsRef = useRef(false);
 
-  // UI feedback & confirm modal
+  // UI feedback, track picker & confirm modal
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
+  const [activeTrackModal, setActiveTrackModal] =
+    useState<TrackPickerKind | null>(null);
   const [confirmModal, setConfirmModal] = useState<ConfirmState | null>(null);
   const [isConfirmLoading, setIsConfirmLoading] = useState(false);
 
@@ -1035,6 +1226,20 @@ export default function RemoteScreen() {
     }
   }, [confirmModal, showBanner]);
 
+  const handleSelectTrackOption = useCallback(
+    (trackId: number) => {
+      const kind = activeTrackModal;
+      setActiveTrackModal(null);
+      if (!kind) return;
+      if (kind === 'audio') {
+        void runCommand({ action: 'set_audio_track', trackId });
+      } else {
+        void runCommand({ action: 'set_subtitle_track', trackId });
+      }
+    },
+    [activeTrackModal, runCommand]
+  );
+
   const filteredLibrary = useMemo(() => {
     const query = librarySearch.trim().toLowerCase();
     if (!query) return libraryItems;
@@ -1069,9 +1274,36 @@ export default function RemoteScreen() {
   const currentRate = status?.rate ?? 1.0;
   const audioDelay = status?.audioDelaySeconds ?? 0;
   const subtitleDelay = status?.subtitleDelaySeconds ?? 0;
-  const hasSelectedSubtitle = Boolean(
-    status?.subtitleTracks.some((track) => track.selected)
-  );
+  const audioTracks = status?.audioTracks ?? [];
+  const subtitleTracks = status?.subtitleTracks ?? [];
+  const selectedAudioTrack =
+    audioTracks.find((track) => track.selected) ?? null;
+  const selectedSubtitleTrack =
+    subtitleTracks.find((track) => track.selected) ?? null;
+  const hasSelectedSubtitle = selectedSubtitleTrack !== null;
+
+  const trackModalOptions: TrackPickerOption[] =
+    activeTrackModal === 'audio'
+      ? audioTracks.map((track) => ({
+          id: track.id,
+          label: formatTrackLabel(track),
+          selected: track.selected,
+        }))
+      : activeTrackModal === 'subtitle'
+        ? [
+            {
+              id: -1,
+              label: 'Desactivar',
+              subtitle: 'Sin subtítulos en pantalla',
+              selected: !hasSelectedSubtitle,
+            },
+            ...subtitleTracks.map((track) => ({
+              id: track.id,
+              label: formatTrackLabel(track),
+              selected: track.selected,
+            })),
+          ]
+        : [];
 
   const statusBadgeText = !isVlcConfigReady(config)
     ? 'Sin configurar'
@@ -1835,35 +2067,40 @@ export default function RemoteScreen() {
 
                 {/* Audio Tracks */}
                 <Text style={styles.subLabel}>Pista de audio</Text>
-                {status?.audioTracks && status.audioTracks.length > 0 ? (
-                  <View style={styles.chipWrap}>
-                    {status.audioTracks.map((track) => (
-                      <Pressable
-                        key={`audio-${track.id}`}
-                        onPress={() =>
-                          void runCommand({
-                            action: 'set_audio_track',
-                            trackId: track.id,
-                          })
-                        }
-                        style={({ pressed }) => [
-                          styles.trackChip,
-                          track.selected && styles.trackChipActive,
-                          pressed && styles.pressed,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.trackChipText,
-                            track.selected && styles.trackChipTextActive,
-                          ]}
-                        >
-                          {track.name}
-                          {track.language ? ` (${track.language})` : ''}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
+                {audioTracks.length > 0 ? (
+                  <Pressable
+                    onPress={() => setActiveTrackModal('audio')}
+                    disabled={!vlcActive}
+                    style={({ pressed }) => [
+                      styles.trackSelectorBtn,
+                      !vlcActive && styles.disabledOpacity,
+                      pressed && styles.pressed,
+                    ]}
+                    accessibilityLabel="Seleccionar pista de audio"
+                  >
+                    <View style={styles.trackSelectorIconWrap}>
+                      <Ionicons
+                        name="musical-notes-outline"
+                        size={18}
+                        color={colors.primary}
+                      />
+                    </View>
+                    <View style={styles.trackSelectorTextWrap}>
+                      <Text style={styles.trackSelectorValue} numberOfLines={1}>
+                        {selectedAudioTrack
+                          ? formatTrackLabel(selectedAudioTrack)
+                          : formatTrackLabel(audioTracks[0])}
+                      </Text>
+                      <Text style={styles.trackSelectorMeta} numberOfLines={1}>
+                        {formatTrackCount(audioTracks.length)}
+                      </Text>
+                    </View>
+                    <Ionicons
+                      name="chevron-down"
+                      size={18}
+                      color={colors.textSecondary}
+                    />
+                  </Pressable>
                 ) : (
                   <Text style={styles.mutedCaption}>
                     {vlcActive
@@ -1877,57 +2114,50 @@ export default function RemoteScreen() {
                   Subtítulos
                 </Text>
                 {vlcActive ? (
-                  <View style={styles.chipWrap}>
-                    <Pressable
-                      onPress={() =>
-                        void runCommand({
-                          action: 'set_subtitle_track',
-                          trackId: -1,
-                        })
-                      }
-                      style={({ pressed }) => [
-                        styles.trackChip,
-                        !hasSelectedSubtitle && styles.trackChipActive,
-                        pressed && styles.pressed,
-                      ]}
-                    >
+                  <Pressable
+                    onPress={() => setActiveTrackModal('subtitle')}
+                    style={({ pressed }) => [
+                      styles.trackSelectorBtn,
+                      pressed && styles.pressed,
+                    ]}
+                    accessibilityLabel="Seleccionar subtítulos"
+                  >
+                    <View style={styles.trackSelectorIconWrap}>
+                      <Ionicons
+                        name="text-outline"
+                        size={18}
+                        color={
+                          hasSelectedSubtitle
+                            ? colors.primary
+                            : colors.textSecondary
+                        }
+                      />
+                    </View>
+                    <View style={styles.trackSelectorTextWrap}>
                       <Text
                         style={[
-                          styles.trackChipText,
-                          !hasSelectedSubtitle && styles.trackChipTextActive,
+                          styles.trackSelectorValue,
+                          !hasSelectedSubtitle &&
+                            styles.trackSelectorValueMuted,
                         ]}
+                        numberOfLines={1}
                       >
-                        Desactivar
+                        {selectedSubtitleTrack
+                          ? formatTrackLabel(selectedSubtitleTrack)
+                          : 'Desactivados'}
                       </Text>
-                    </Pressable>
-
-                    {(status?.subtitleTracks ?? []).map((track) => (
-                      <Pressable
-                        key={`sub-${track.id}`}
-                        onPress={() =>
-                          void runCommand({
-                            action: 'set_subtitle_track',
-                            trackId: track.id,
-                          })
-                        }
-                        style={({ pressed }) => [
-                          styles.trackChip,
-                          track.selected && styles.trackChipActive,
-                          pressed && styles.pressed,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.trackChipText,
-                            track.selected && styles.trackChipTextActive,
-                          ]}
-                        >
-                          {track.name}
-                          {track.language ? ` (${track.language})` : ''}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
+                      <Text style={styles.trackSelectorMeta} numberOfLines={1}>
+                        {subtitleTracks.length > 0
+                          ? formatTrackCount(subtitleTracks.length)
+                          : 'Sin pistas detectadas'}
+                      </Text>
+                    </View>
+                    <Ionicons
+                      name="chevron-down"
+                      size={18}
+                      color={colors.textSecondary}
+                    />
+                  </Pressable>
                 ) : (
                   <Text style={styles.mutedCaption}>
                     Inicia una reproducción para elegir subtítulos o cargar un .srt/.ass desde Carpetas.
@@ -2825,6 +3055,34 @@ export default function RemoteScreen() {
         </>
       )}
 
+      {/* Reusable scrollable modal for Audio & Subtitle tracks */}
+      <TrackPickerModal
+        visible={activeTrackModal !== null}
+        title={
+          activeTrackModal === 'audio' ? 'Pista de audio' : 'Subtítulos'
+        }
+        icon={
+          activeTrackModal === 'audio'
+            ? 'musical-notes-outline'
+            : 'text-outline'
+        }
+        options={trackModalOptions}
+        countLabel={
+          activeTrackModal === 'audio'
+            ? formatTrackCount(audioTracks.length)
+            : subtitleTracks.length > 0
+              ? formatTrackCount(subtitleTracks.length)
+              : 'Sin pistas detectadas'
+        }
+        emptyMessage={
+          activeTrackModal === 'audio'
+            ? 'No hay pistas de audio disponibles.'
+            : 'No hay pistas de subtítulos disponibles.'
+        }
+        onSelect={handleSelectTrackOption}
+        onClose={() => setActiveTrackModal(null)}
+      />
+
       {/* Confirm modal for destructive PC actions */}
       <ConfirmModal
         visible={confirmModal !== null}
@@ -3356,31 +3614,156 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
-  chipWrap: {
+  trackSelectorBtn: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  trackChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs + 3,
-    borderRadius: radii.full,
-    backgroundColor: colors.surfaceElevated,
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 3,
   },
-  trackChipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
+  trackSelectorIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: radii.sm,
+    backgroundColor: colors.surfaceElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  trackChipText: {
+  trackSelectorTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  trackSelectorValue: {
     color: colors.text,
-    fontSize: 12,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  trackSelectorValueMuted: {
+    color: colors.textSecondary,
+  },
+  trackSelectorMeta: {
+    color: colors.textMuted,
+    fontSize: 11,
     fontWeight: '600',
   },
-  trackChipTextActive: {
-    color: colors.primaryText,
+  trackModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.lg,
+  },
+  trackModalCard: {
+    width: '100%',
+    maxWidth: 440,
+    maxHeight: '78%',
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  trackModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  trackModalTitleWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  trackModalTitle: {
+    color: colors.text,
+    fontSize: 16,
     fontWeight: '800',
+  },
+  trackModalSubtitle: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  trackModalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: radii.full,
+    backgroundColor: colors.surfaceElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  trackModalSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.md,
+  },
+  trackModalSearchInput: {
+    flex: 1,
+    color: colors.text,
+    fontSize: 14,
+    paddingVertical: spacing.sm + 1,
+  },
+  trackModalFlatList: {
+    flexGrow: 0,
+  },
+  trackModalListContent: {
+    gap: spacing.xs + 2,
+    paddingBottom: spacing.xs,
+  },
+  trackOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 3,
+  },
+  trackOptionRowActive: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primaryBorder,
+  },
+  trackOptionTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  trackOptionLabel: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
+  trackOptionLabelActive: {
+    color: colors.primaryLight,
+    fontWeight: '800',
+  },
+  trackOptionSubtitle: {
+    color: colors.textMuted,
+    fontSize: 11,
+  },
+  trackModalEmpty: {
+    paddingVertical: spacing.xl,
+    alignItems: 'center',
+  },
+  trackModalEmptyText: {
+    color: colors.textMuted,
+    fontSize: 13,
+    textAlign: 'center',
   },
   mutedCaption: {
     color: colors.textMuted,

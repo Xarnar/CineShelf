@@ -140,6 +140,34 @@ function buildTrackName(
   return kind === 'audio' ? `Audio #${streamId}` : `Subtítulo #${streamId}`;
 }
 
+const ACTIVE_AUDIO_DECODE_KEYS = new Set([
+  'decoded_channels',
+  'decoded channels',
+  'formato_decodificado',
+  'formato decodificado',
+  'decoded_format',
+  'decoded format',
+  'decoded_bits_per_sample',
+  'decoded bits per sample',
+]);
+
+function hasActiveAudioDecodingFields(
+  streamInfo: Record<string, unknown>
+): boolean {
+  for (const [key, value] of Object.entries(streamInfo)) {
+    if (!ACTIVE_AUDIO_DECODE_KEYS.has(key.trim().toLowerCase())) {
+      continue;
+    }
+    if (typeof value === 'string' && value.trim().length > 0) {
+      return true;
+    }
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isStreamSelected(
   streamId: number,
   streamInfo: Record<string, unknown>,
@@ -207,6 +235,7 @@ export function parseVlcStatus(
 
   const audioTracks: VlcTrack[] = [];
   const subtitleTracks: VlcTrack[] = [];
+  const decodedAudioTrackIds = new Set<number>();
 
   for (const [key, streamObj] of Object.entries(categories)) {
     if (!streamObj || typeof streamObj !== 'object' || key.toLowerCase() === 'meta') {
@@ -234,6 +263,9 @@ export function parseVlcStatus(
     if (typeValue === 'audio' || typeValue === 'sonido') {
       const language =
         getStringField(streamObj, 'Language') ?? getStringField(streamObj, 'Idioma');
+      if (hasActiveAudioDecodingFields(streamObj)) {
+        decodedAudioTrackIds.add(streamId);
+      }
       audioTracks.push({
         id: streamId,
         name: buildTrackName(streamId, 'audio', streamObj, language),
@@ -268,10 +300,30 @@ export function parseVlcStatus(
   audioTracks.sort((a, b) => a.id - b.id);
   subtitleTracks.sort((a, b) => a.id - b.id);
 
+  const state = parsePlaybackState(raw.state);
+  const hasExplicitAudioSelection =
+    (options?.selectedAudioTrackId !== undefined &&
+      options.selectedAudioTrackId !== null) ||
+    (typeof raw.audio_track === 'number' && Number.isFinite(raw.audio_track));
+
+  if (!hasExplicitAudioSelection && !audioTracks.some((track) => track.selected)) {
+    const decodedTrack = audioTracks.find((track) =>
+      decodedAudioTrackIds.has(track.id)
+    );
+    if (decodedTrack) {
+      decodedTrack.selected = true;
+    } else if (state === 'playing' || state === 'paused') {
+      const firstAudioTrack = audioTracks[0];
+      if (firstAudioTrack) {
+        firstAudioTrack.selected = true;
+      }
+    }
+  }
+
   return {
     connected: true,
     vlcRunning: true,
-    state: parsePlaybackState(raw.state),
+    state,
     title,
     filename,
     timeSeconds,
