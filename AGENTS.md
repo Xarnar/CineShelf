@@ -13,7 +13,8 @@ Este repositorio contiene **CineShelf**, una herramienta cinematográfica person
 - `apps/mobile` — Aplicación Móvil en **Expo SDK 58 / React Native (Expo Router, TypeScript)**.
 - `packages/shared` — Código compartido: tipos TypeScript, validaciones, cliente TMDB, estadísticas, filtros/ruleta (`¿Qué veo hoy?`), listas sugeridas y perfil de gustos.
 - `tools/qbittorrent-sync` — Agente local en Node.js para sincronizar el estado de descargas con qBittorrent WebUI API v2 (incluyendo qBittorrent v5.2+).
-- `supabase/` — Migraciones SQL (`0001_initial_schema.sql`, `0002_sagas_and_cast.sql`) y políticas RLS.
+- `tools/vlc-remote` — Agente local en Node.js para Windows que controla VLC vía interfaz HTTP (puerto `8081`), expone una API LAN autenticada (`8765`), cambia pantalla HDMI (`displayswitch.exe`), gestiona suspensión/apagado del PC y reporta progreso de qBittorrent.
+- `supabase/` — Migraciones SQL (`0001_initial_schema.sql`, `0002_sagas_and_cast.sql`, `0003_realtime_publication.sql`) y políticas RLS.
 - `docs/` — Arquitectura (`ARCHITECTURE.md`), backlog de tareas (`TASKS.md`), guía de despliegue (`DEPLOY.md`) y flujo de agentes (`AGENT_WORKFLOW.md`).
 
 Gestor de paquetes: **npm workspaces** (Node 24+).
@@ -35,4 +36,4 @@ Gestor de paquetes: **npm workspaces** (Node 24+).
 6. **Git y Versionado:**
    - Usa Conventional Commits: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`.
    - Al terminar una tarea de `docs/TASKS.md`, actualiza su estado (`[x]`), verifica `npm run typecheck` y `npm run test` en la raíz, y si modificas `package.json` de cualquier workspace ejecuta `npm install` en la raíz para mantener `package-lock.json` sincronizado con EAS Build / Vercel.
-7. **Alcance actual:** Las Fases 0–9 ya están implementadas (Web/PWA, Android Expo SDK 58, Sagas, Cast, Recomendaciones IA anti-spoilers, Listas sugeridas y qBittorrent Sync). No implementes calendario, gráficas avanzadas ni importación/exportación salvo que el usuario lo pida explícitamente.
+7. **Alcance actual:** Las Fases 0–11 ya están implementadas (Web/PWA, Android Expo SDK 58, Sagas, Cast, Recomendaciones IA anti-spoilers, Listas sugeridas, qBittorrent Sync, Control Remoto VLC en PC + Móvil con auto-cambio a Solo TV y badge "En PC", sincronización en vivo con Supabase Realtime y progreso de qBittorrent en móvil). No implementes calendario, gráficas avanzadas ni importación/exportación salvo que el usuario lo pida explícitamente.

@@ -46,3 +46,19 @@
    eas build -p android --profile preview
    ```
 6. Al finalizar (~5–10 min en la nube de Expo), EAS te dará un enlace directo y un código QR para descargar e instalar el `.apk` en tu Android.
+
+---
+
+## 3. Migración de Supabase Realtime (Pre-Despliegue)
+
+Antes o justo después de desplegar, asegúrate de haber aplicado la migración aditiva `supabase/migrations/0003_realtime_publication.sql` en tu proyecto de Supabase (vía `supabase db push` o pegando su contenido en el **SQL Editor** de Supabase Dashboard) si aún no lo hiciste. Esto habilita `supabase_realtime` sobre `user_movies` y `lists` para la sincronización automática entre Web y Móvil.
+
+---
+
+## 4. Agente Local de Control Remoto VLC en PC (`tools/vlc-remote`)
+
+Para usar el mando remoto, el badge **"En PC"** y el progreso de descargas desde Android en tu red local:
+
+1. Copia `tools/vlc-remote/.env.example` a `tools/vlc-remote/.env` y configura `REMOTE_TOKEN`, `MEDIA_DIRS`, credenciales de Supabase y (opcionalmente) `QBITTORRENT_URL`.
+2. Permite tráfico entrante TCP en el puerto `8765` (o el configurado en `PORT`) en el **Firewall de Windows** para redes privadas.
+3. Inicia el agente en segundo plano con `tools/vlc-remote/iniciar-oculto.vbs` (puedes crear un acceso directo en `shell:startup` para que arranque automáticamente con Windows) y configura la IP local del PC, puerto `8765` y token en la pestaña **Remoto** de la app móvil.

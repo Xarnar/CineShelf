@@ -143,7 +143,7 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **Objetivo:** Añadir toggle persistente en `AsyncStorage` (*"Cambiar a Solo TV al reproducir"*) para que `playFile` / `playTmdbMovie` ejecute `setDisplayMode(config, 'external')` antes de abrir VLC cuando esté activo; y en `apps/mobile/src/app/(tabs)/library.tsx` consultar `getLibrary(config)` en segundo plano (si hay configuración LAN) para mostrar un badge discreto **"En PC"** en las películas disponibles localmente.
   - **Archivos:** `apps/mobile/src/lib/vlcClient.ts`, `apps/mobile/src/app/(tabs)/remote.tsx`, `apps/mobile/src/app/movie/[id].tsx`, `apps/mobile/src/app/(tabs)/library.tsx`.
   - **DoD:** `npm run typecheck --workspace=@cineshelf/mobile` en verde.
-- [ ] **T-30: Actualización de Documentación Pre-Despliegue (`AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/DEPLOY.md`)**
+- [x] **T-30: Actualización de Documentación Pre-Despliegue (`AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/DEPLOY.md`)**
   - **Objetivo:** Documentar `tools/vlc-remote`, el control remoto LAN, Realtime (`0003_realtime_publication.sql`) y el estado completo de Fases 0–11 en `AGENTS.md`, `docs/ARCHITECTURE.md` y `docs/DEPLOY.md`.
   - **Archivos:** `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/DEPLOY.md`, `docs/TASKS.md`.
   - **DoD:** Documentación alineada con el proyecto y `npm run typecheck` + `npm run test` en verde.

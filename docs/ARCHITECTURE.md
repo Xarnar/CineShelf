@@ -134,3 +134,21 @@ Ejecución 100% local/instantánea con ruleta horizontal animada sobre los datos
 
 - **En Web/Móvil:** Cambio manual de estado en la ficha y vista rápida (`not_requested` → `to_download` → `downloading` → `downloaded`).
 - **Sincronización automática (`tools/qbittorrent-sync`):** Agente local en Node.js que consulta la WebUI API v2 de qBittorrent (compatible con qBittorrent v5.2+ `HTTP 204` y cookie `QBT_SID_<port>`), empareja torrents contra `title` y `original_title` (con normalización de números/artículos y año ±1) y actualiza `user_movies.download_status` en Supabase.
+
+---
+
+## 6. Control Remoto VLC (`tools/vlc-remote` + `apps/mobile`)
+
+Permite controlar la reproducción local en el PC Windows desde la app móvil en la misma red Wi-Fi (LAN):
+
+- **Arquitectura y puertos:** `tools/vlc-remote` expone una API HTTP local en el puerto `8765` (por defecto) y controla `vlc.exe` mediante su interfaz HTTP local en el puerto `8081`.
+- **Seguridad LAN:** Todos los endpoints (excepto `/health`) exigen la cabecera `X-Remote-Token` configurada en `REMOTE_TOKEN`.
+- **Emparejamiento compartido:** Escanea `MEDIA_DIRS` y reutiliza la lógica pura de emparejamiento de `@cineshelf/shared` (`normalizeText`, `parseTorrentTitleAndYear`, `findMatchingMovie`) contra la biblioteca del usuario en Supabase para habilitar **"▶ Ver en VLC"**, el badge **"En PC"** en Biblioteca y la auto-sugerencia de marcar como vista al finalizar.
+- **Controles de Windows y descargas:** Expone acciones de pantalla HDMI (`displayswitch.exe` — *Solo TV*, *Extender*, *Solo PC*, incluyendo cambio automático opcional al reproducir), energía (*Suspender* / *Apagar PC*) y el endpoint opcional `GET /torrents` para mostrar el progreso en vivo de qBittorrent en la app móvil cuando `QBITTORRENT_URL` está configurado.
+
+---
+
+## 7. Sincronización en Vivo (Supabase Realtime)
+
+- La migración aditiva `supabase/migrations/0003_realtime_publication.sql` asegura que las tablas `user_movies` y `lists` estén publicadas en `supabase_realtime`.
+- Tanto `apps/web` como `apps/mobile` usan un hook `useRealtimeSync` suscrito a `postgres_changes` (filtrado por `user_id` y con *debounce* de ~300 ms) para refrescar Dashboard, Biblioteca, Listas e Historial/Descargas automáticamente entre dispositivos sin recargar manualmente.
