@@ -81,3 +81,25 @@ export type { TasteProfile } from './recommendations';
 
 export { buildSuggestedLists } from './lists';
 export type { SuggestedList } from './lists';
+
+export type {
+  LocalDirectoryEntry,
+  LocalDirectoryListing,
+  LocalMediaFile,
+  MatchedMovieMedia,
+  VlcCommandRequest,
+  VlcPlaybackState,
+  VlcPlaybackStatus,
+  VlcTrack,
+  WindowsDisplayMode,
+  WindowsDisplayRequest,
+  WindowsPowerAction,
+  WindowsPowerRequest,
+} from './types/vlc';
+
+export {
+  findMatchingMovie,
+  normalizeText,
+  parseTorrentTitleAndYear,
+} from './media/matcher';
+export type { ParsedTorrentInfo } from './media/matcher';

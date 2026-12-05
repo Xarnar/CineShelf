@@ -110,6 +110,25 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
 - [x] **T-22: Agente Local `tools/qbittorrent-sync`**
   - **Objetivo:** Script en Node.js para PC que consulta la WebUI API de qBittorrent y actualiza automáticamente `download_status` (`downloading` / `downloaded`) en Supabase.
 
+## Fase 10: Control Remoto VLC en PC (`tools/vlc-remote` + `apps/mobile`)
+
+- [x] **T-23: Contratos Compartidos y Matcher Reutilizable en `packages/shared`**
+  - **Objetivo:** Definir los tipos TypeScript del control remoto VLC (estado de reproducción, pistas de audio/subtítulos, archivos locales, coincidencias con biblioteca, comandos VLC y controles Windows de pantalla/energía) y mover la lógica pura de normalización y emparejamiento (`normalizeText`, `parseTorrentTitleAndYear`, `findMatchingMovie`) desde `tools/qbittorrent-sync/src/matcher.ts` a `packages/shared` (dejando re-exportación compatible en `qbittorrent-sync`).
+  - **Archivos:** `packages/shared/src/types/vlc.ts`, `packages/shared/src/media/matcher.ts`, `packages/shared/src/index.ts`, `tools/qbittorrent-sync/src/matcher.ts`.
+  - **DoD:** `npm run typecheck` y `npm run test` en verde en todo el monorepo.
+- [ ] **T-24: Agente Local `tools/vlc-remote` (Windows PC + VLC HTTP API)**
+  - **Objetivo:** Crear el workspace `@cineshelf/vlc-remote` en `tools/vlc-remote/` (con `.env.example`, `iniciar-remote.bat`, `iniciar-oculto.vbs` y `README.md`) que escanee `MEDIA_DIRS`, empareje archivos con la biblioteca de CineShelf en Supabase, lance `vlc.exe` en pantalla completa con interfaz HTTP (puerto `8081` por defecto) y exponga una API LAN protegida con token (`X-Remote-Token`) para reproducción, volumen/mute, pistas de audio/subtítulos (`.srt`/`.ass` y delay), cambio de pantalla HDMI (`displayswitch.exe`) y suspensión/apagado de PC.
+  - **Archivos:** `tools/vlc-remote/*`, `package-lock.json`.
+  - **DoD:** API LAN funcional controlando VLC en Windows, `npm run typecheck` y tests del workspace en verde.
+- [ ] **T-25: Pantalla de Control Remoto en `apps/mobile`**
+  - **Objetivo:** Habilitar tráfico HTTP local en Android (`usesCleartextTraffic` en `apps/mobile/app.json`) y crear la tab/pantalla **Remoto** con configuración de conexión PC (`AsyncStorage`), selector de películas emparejadas y explorador de carpetas, mando en vivo (progreso, play/pausa, stop, `±10s`/`±30s`, fullscreen, velocidad, volumen/mute, pistas de audio, subtítulos/externos/delay) y panel PC/TV (HDMI `Solo TV` / `Extender` / `Solo PC` y `Suspender` / `Apagar PC` con `ConfirmModal`).
+  - **Archivos:** `apps/mobile/app.json`, `apps/mobile/src/app/(tabs)/_layout.tsx`, `apps/mobile/src/app/(tabs)/remote.tsx`, `apps/mobile/src/lib/vlcClient.ts`.
+  - **DoD:** `npm run typecheck --workspace=@cineshelf/mobile` en verde y flujo completo operativo en LAN.
+- [ ] **T-26: Integración "▶ Ver en VLC" en Ficha + Auto-sugerencia de Vista (`apps/mobile`)**
+  - **Objetivo:** Mostrar botón **"▶ Ver en VLC"** en `apps/mobile/src/app/movie/[id].tsx` cuando la película coincida con un archivo local en el agente PC, y ofrecer marcarla como `vista` y puntuarla cuando alcance ≥ 90% de reproducción o se detenga cerca del final.
+  - **Archivos:** `apps/mobile/src/app/movie/[id].tsx`, `apps/mobile/src/app/(tabs)/remote.tsx`.
+  - **DoD:** `npm run typecheck --workspace=@cineshelf/mobile` en verde y flujo directo ficha → VLC → registro en biblioteca/historial.
+
 ---
 
 ## Mejoras Futuras / Post-MVP (Ideas del usuario)

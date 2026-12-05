@@ -10,12 +10,17 @@
       "types": "./src/index.ts",
       "import": "./src/index.ts",
       "default": "./dist/index.js"
+    },
+    "./media/matcher": {
+      "types": "./src/media/matcher.ts",
+      "import": "./src/media/matcher.ts",
+      "default": "./dist/media/matcher.js"
     }
   },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/tmdb/client.test.ts src/picker/randomPicker.test.ts src/stats/dashboardStats.test.ts src/recommendations/tasteProfile.test.ts src/lists/suggestedLists.test.ts"
+    "test": "node --test src/tmdb/client.test.ts src/picker/randomPicker.test.ts src/stats/dashboardStats.test.ts src/recommendations/tasteProfile.test.ts src/lists/suggestedLists.test.ts src/media/matcher.test.ts"
   },
   "devDependencies": {
     "typescript": "^5.7.3"
