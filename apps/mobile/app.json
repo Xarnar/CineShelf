@@ -15,7 +15,8 @@
     "plugins": [
       "expo-router",
       "expo-status-bar",
-      "./plugins/withCleartextTraffic"
+      "./plugins/withCleartextTraffic",
+      "./plugins/withVlcMediaSession"
     ],
     "experiments": {
       "typedRoutes": true
@@ -25,6 +26,11 @@
     },
     "android": {
       "package": "com.cineshelf.app",
+      "permissions": [
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.POST_NOTIFICATIONS"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#09090b"

@@ -27,10 +27,12 @@ export interface VlcConnectionConfig {
 
 export interface VlcPreferences {
   autoSwitchToTv: boolean;
+  lockScreenControls: boolean;
 }
 
 const DEFAULT_VLC_PREFERENCES: VlcPreferences = {
   autoSwitchToTv: false,
+  lockScreenControls: true,
 };
 
 export interface VlcPlayResponse {
@@ -163,6 +165,10 @@ export async function getVlcPreferences(): Promise<VlcPreferences> {
     }
     return {
       autoSwitchToTv: Boolean(parsed.autoSwitchToTv),
+      lockScreenControls:
+        typeof parsed.lockScreenControls === 'boolean'
+          ? parsed.lockScreenControls
+          : DEFAULT_VLC_PREFERENCES.lockScreenControls,
     };
   } catch {
     return { ...DEFAULT_VLC_PREFERENCES };
@@ -178,6 +184,10 @@ export async function saveVlcPreferences(
       typeof prefs.autoSwitchToTv === 'boolean'
         ? prefs.autoSwitchToTv
         : current.autoSwitchToTv,
+    lockScreenControls:
+      typeof prefs.lockScreenControls === 'boolean'
+        ? prefs.lockScreenControls
+        : current.lockScreenControls,
   };
   await AsyncStorage.setItem(
     PREFERENCES_STORAGE_KEY,

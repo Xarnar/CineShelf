@@ -177,12 +177,12 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **Archivos:** `packages/shared/src/recommendations/tasteProfile.ts`, `packages/shared/src/recommendations/tasteProfile.test.ts`, `apps/web/src/app/api/recommendations/route.ts`.
   - **DoD:** `npm run typecheck` y `npm run test` en verde; `TasteProfile` incluye actores y señales negativas manteniendo compatibilidad con la UI web y móvil.
 
-- [ ] **T-34: Controles de Remoto en Pantalla de Bloqueo Android (`apps/mobile`)**
+- [x] **T-34: Controles de Remoto en Pantalla de Bloqueo Android (`apps/mobile`)**
   - **Objetivo:** Mostrar una notificación multimedia persistente y controles en la pantalla de bloqueo de Android mientras VLC esté reproduciendo/pausado en el PC:
     1. Integrar una sesión multimedia nativa Android compatible con Expo SDK 58 / EAS Build (ej. `react-native-track-player` con pista silenciosa en loop o módulo nativo `MediaSession`, configurando los permisos/servicios necesarios en `apps/mobile/app.json`).
     2. Sincronizar título de la película, estado (`playing` / `paused`) y progreso con `vlc-remote`, exponiendo acciones rápidas desde la pantalla de bloqueo / notificación: **Play / Pausa**, **Retroceder 10s (`-10s`)**, **Adelantar 10s (`+10s`)** y **Stop** (que detiene VLC y limpia la notificación).
     3. Añadir toggle opcional en ajustes de `Remoto` (*"Controles en pantalla de bloqueo"*) para activarlo/desactivarlo cuando el usuario quiera.
-  - **Archivos:** `apps/mobile/package.json`, `apps/mobile/app.json`, `apps/mobile/src/lib/lockScreenRemote.ts` (nuevo), `apps/mobile/src/app/(tabs)/remote.tsx`, `package-lock.json`.
+  - **Archivos:** `apps/mobile/modules/vlc-media-session/*`, `apps/mobile/plugins/withVlcMediaSession.js`, `apps/mobile/package.json`, `apps/mobile/app.json`, `apps/mobile/src/lib/vlcClient.ts`, `apps/mobile/src/lib/lockScreenRemote.ts`, `apps/mobile/src/app/(tabs)/remote.tsx`, `package-lock.json`.
   - **DoD:** `npm run typecheck --workspace=@cineshelf/mobile` en verde, `package-lock.json` sincronizado (`npm install` en raíz), y controles operativos desde notificación/pantalla de bloqueo en build Android (EAS).
 
 ---

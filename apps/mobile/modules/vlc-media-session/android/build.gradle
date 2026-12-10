@@ -1,0 +1,24 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.cineshelf.vlcmedia'
+version = '0.1.0'
+
+expoModule {
+  canBePublished = false
+}
+
+android {
+  namespace "com.cineshelf.vlcmedia"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+}
+
+dependencies {
+  implementation 'androidx.core:core-ktx:1.17.0'
+  implementation 'androidx.media:media:1.7.1'
+}

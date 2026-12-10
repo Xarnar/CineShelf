@@ -22,6 +22,7 @@ import {
   Image,
   type LayoutChangeEvent,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -32,6 +33,13 @@ import {
   View,
 } from 'react-native';
 import { ConfirmModal } from '@/components/ConfirmModal';
+import {
+  clearLockScreenRemote,
+  ensureLockScreenNotificationPermission,
+  mapLockScreenActionToVlcCommand,
+  subscribeLockScreenActions,
+  syncLockScreenRemote,
+} from '@/lib/lockScreenRemote';
 import { supabase } from '@/lib/supabase';
 import { colors, radii, sharedStyles, spacing } from '@/lib/theme';
 import {
@@ -559,6 +567,7 @@ export default function RemoteScreen() {
   const [tokenInput, setTokenInput] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [autoSwitchToTv, setAutoSwitchToTv] = useState(false);
+  const [lockScreenControls, setLockScreenControls] = useState(true);
   const [isTestingConnection, setIsTestingConnection] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
 
@@ -658,6 +667,7 @@ export default function RemoteScreen() {
       ]);
       if (!mounted) return;
       setAutoSwitchToTv(prefs.autoSwitchToTv);
+      setLockScreenControls(prefs.lockScreenControls);
       if (saved) {
         setConfig(saved);
         setHostInput(saved.host);
@@ -1070,6 +1080,33 @@ export default function RemoteScreen() {
     }
   }, []);
 
+  const handleToggleLockScreenControls = useCallback(
+    async (nextValue: boolean) => {
+      setLockScreenControls(nextValue);
+      try {
+        await saveVlcPreferences({ lockScreenControls: nextValue });
+      } catch {
+        // Keep UI responsive even if AsyncStorage write fails
+      }
+
+      if (!nextValue) {
+        clearLockScreenRemote();
+        return;
+      }
+
+      if (Platform.OS === 'android') {
+        const granted = await ensureLockScreenNotificationPermission(true);
+        if (!granted) {
+          showBanner(
+            'info',
+            'Permite notificaciones en Android para ver los controles en la pantalla de bloqueo.'
+          );
+        }
+      }
+    },
+    [showBanner]
+  );
+
   const handleSaveAndTest = useCallback(async () => {
     const cleanHost = normalizeHost(hostInput);
     const cleanPort = normalizePort(portInput);
@@ -1139,6 +1176,9 @@ export default function RemoteScreen() {
       try {
         const nextStatus = await sendCommand(config, command);
         setStatus(nextStatus);
+        if (command.action === 'stop' || command.action === 'close_vlc') {
+          clearLockScreenRemote();
+        }
         if (command.action === 'close_vlc') {
           setActiveTrackModal(null);
           setScrubPosition(null);
@@ -1442,6 +1482,53 @@ export default function RemoteScreen() {
     vlcActive,
   ]);
 
+  const activeLockScreenArtwork = useMemo(() => {
+    if (!activeMatchedMedia?.posterPath) return null;
+    return getTmdbImageUrl(activeMatchedMedia.posterPath, 'w342');
+  }, [activeMatchedMedia?.posterPath]);
+
+  const activeLockScreenTitle = activeMatchedMedia?.title ?? null;
+
+  // Sync Android lock screen MediaSession & persistent media notification with live VLC status
+  useEffect(() => {
+    if (!configLoaded) return;
+    void syncLockScreenRemote({
+      enabled: lockScreenControls,
+      status,
+      config,
+      artworkUrl: activeLockScreenArtwork,
+      titleOverride: activeLockScreenTitle,
+    });
+  }, [
+    activeLockScreenArtwork,
+    activeLockScreenTitle,
+    config,
+    configLoaded,
+    lockScreenControls,
+    status,
+  ]);
+
+  // Reflect lock screen MediaSession actions in the Remote UI (with JS command fallback)
+  useEffect(() => {
+    return subscribeLockScreenActions((event) => {
+      if (event.status) {
+        setStatus(event.status);
+        setConnectionOnline(true);
+        setConnectionError(null);
+        return;
+      }
+
+      if (!event.handledNatively) {
+        const fallbackCommand = mapLockScreenActionToVlcCommand(event);
+        if (fallbackCommand && isVlcConfigReady(config)) {
+          void runCommand(fallbackCommand);
+        }
+      } else if (isVlcConfigReady(config)) {
+        void pollStatus(config);
+      }
+    });
+  }, [config, pollStatus, runCommand]);
+
   if (!configLoaded) {
     return (
       <View style={sharedStyles.centered}>
@@ -1705,6 +1792,30 @@ export default function RemoteScreen() {
                 }}
                 thumbColor={
                   autoSwitchToTv ? colors.primary : colors.textSecondary
+                }
+              />
+            </View>
+
+            <View style={styles.preferenceRow}>
+              <View style={styles.preferenceTextWrap}>
+                <Text style={styles.preferenceTitle}>
+                  Controles en pantalla de bloqueo
+                </Text>
+                <Text style={styles.preferenceSubtitle}>
+                  Muestra notificación multimedia en Android con Play/Pausa, -10s, +10s y Stop mientras VLC reproduce.
+                </Text>
+              </View>
+              <Switch
+                value={lockScreenControls}
+                onValueChange={(value) =>
+                  void handleToggleLockScreenControls(value)
+                }
+                trackColor={{
+                  false: colors.surfaceElevated,
+                  true: colors.primaryBorder,
+                }}
+                thumbColor={
+                  lockScreenControls ? colors.primary : colors.textSecondary
                 }
               />
             </View>
