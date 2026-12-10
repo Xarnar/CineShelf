@@ -1139,6 +1139,11 @@ export default function RemoteScreen() {
       try {
         const nextStatus = await sendCommand(config, command);
         setStatus(nextStatus);
+        if (command.action === 'close_vlc') {
+          setActiveTrackModal(null);
+          setScrubPosition(null);
+          setVolumeDraft(null);
+        }
         setConnectionOnline(true);
         setConnectionError(null);
         if (successMessage) {
@@ -1256,7 +1261,10 @@ export default function RemoteScreen() {
       if (!isVlcConfigReady(config)) return;
       setIsSendingCommand(true);
       try {
-        await setDisplayMode(config, mode);
+        const result = await setDisplayMode(config, mode);
+        if (result.vlcClosed) {
+          void pollStatus(config);
+        }
         showBanner('success', `Pantalla cambiada a: ${label}`);
       } catch (err) {
         showBanner(
@@ -1269,7 +1277,7 @@ export default function RemoteScreen() {
         setIsSendingCommand(false);
       }
     },
-    [config, showBanner]
+    [config, pollStatus, showBanner]
   );
 
   const requestPowerConfirmation = useCallback(
@@ -2138,6 +2146,31 @@ export default function RemoteScreen() {
                     })}
                   </View>
                 </View>
+
+                {vlcActive ? (
+                  <Pressable
+                    onPress={() =>
+                      void runCommand(
+                        { action: 'close_vlc' },
+                        'VLC cerrado en el PC.'
+                      )
+                    }
+                    disabled={isSendingCommand}
+                    style={({ pressed }) => [
+                      styles.closeVlcButton,
+                      isSendingCommand && styles.disabledOpacity,
+                      pressed && styles.pressed,
+                    ]}
+                    accessibilityLabel="Cerrar VLC"
+                  >
+                    <Ionicons
+                      name="close-circle-outline"
+                      size={17}
+                      color={colors.dangerText}
+                    />
+                    <Text style={styles.closeVlcButtonText}>Cerrar VLC</Text>
+                  </Pressable>
+                ) : null}
               </View>
 
               {/* Volume Card */}
@@ -3784,6 +3817,24 @@ const styles = StyleSheet.create({
   },
   speedChipTextActive: {
     color: colors.primaryLight,
+  },
+  closeVlcButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    marginTop: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    backgroundColor: colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
+  },
+  closeVlcButtonText: {
+    color: colors.dangerText,
+    fontSize: 13,
+    fontWeight: '700',
   },
   valueBadge: {
     color: colors.primaryLight,

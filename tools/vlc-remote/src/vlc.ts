@@ -1,11 +1,14 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import type {
   VlcCommandRequest,
   VlcPlaybackState,
   VlcPlaybackStatus,
   VlcTrack,
 } from '@cineshelf/shared';
+
+const execFileAsync = promisify(execFile);
 
 export interface VlcClientConfig {
   vlcPath: string;
@@ -14,6 +17,8 @@ export interface VlcClientConfig {
   host?: string;
   requestTimeoutMs?: number;
   launchTimeoutMs?: number;
+  closeWaitMs?: number;
+  killVlcProcess?: () => Promise<void>;
 }
 
 export interface RawVlcStatusJson {
@@ -364,6 +369,44 @@ function delay(ms: number): Promise<void> {
 }
 
 /**
+ * Terminates `vlc.exe` on Windows via `taskkill /IM vlc.exe /F`.
+ * Ignores exit code 128 ("process not found") since VLC is already closed.
+ */
+export async function killVlcProcess(): Promise<void> {
+  if (process.platform !== 'win32') {
+    return;
+  }
+
+  try {
+    await execFileAsync('taskkill.exe', ['/IM', 'vlc.exe', '/F'], {
+      windowsHide: true,
+      timeout: 5000,
+    });
+  } catch (err) {
+    const exitCode =
+      err && typeof err === 'object' && 'code' in err
+        ? (err as { code?: unknown }).code
+        : undefined;
+    if (exitCode === 128) {
+      return;
+    }
+
+    const stderr =
+      err &&
+      typeof err === 'object' &&
+      'stderr' in err &&
+      typeof (err as { stderr?: unknown }).stderr === 'string'
+        ? (err as { stderr: string }).stderr
+        : '';
+    if (/not found|no se encontr[oó]/i.test(stderr)) {
+      return;
+    }
+
+    throw err;
+  }
+}
+
+/**
  * PowerShell script that brings VLC's main window to the foreground on Windows.
  *
  * Why this is needed: Windows' foreground lock only lets a process call
@@ -545,6 +588,8 @@ export class VlcClient {
   private readonly authHeader: string;
   private readonly requestTimeoutMs: number;
   private readonly launchTimeoutMs: number;
+  private readonly closeWaitMs: number;
+  private readonly killProcess: () => Promise<void>;
 
   private lastNonZeroVolume = 100;
   private lastFilename: string | null = null;
@@ -560,6 +605,8 @@ export class VlcClient {
     this.authHeader = `Basic ${Buffer.from(`:${this.httpPassword}`).toString('base64')}`;
     this.requestTimeoutMs = config.requestTimeoutMs ?? 3000;
     this.launchTimeoutMs = config.launchTimeoutMs ?? 3500;
+    this.closeWaitMs = config.closeWaitMs ?? 250;
+    this.killProcess = config.killVlcProcess ?? killVlcProcess;
   }
 
   private async fetchRawStatus(
@@ -591,6 +638,12 @@ export class VlcClient {
     }
 
     return (await response.json()) as RawVlcStatusJson;
+  }
+
+  private resetTrackMemory(): void {
+    this.lastFilename = null;
+    this.selectedAudioTrackId = null;
+    this.selectedSubtitleTrackId = null;
   }
 
   private syncTrackMemory(raw: RawVlcStatusJson): void {
@@ -701,9 +754,45 @@ export class VlcClient {
     return parseVlcStatus(raw);
   }
 
+  async closeVlc(): Promise<VlcPlaybackStatus> {
+    this.resetTrackMemory();
+
+    let httpQuitAttempted = false;
+    try {
+      await this.fetchRawStatus({ command: 'quit' });
+      httpQuitAttempted = true;
+    } catch {
+      // VLC may close the connection immediately on quit, or HTTP may not be reachable
+    }
+
+    if (httpQuitAttempted && this.closeWaitMs > 0) {
+      await delay(this.closeWaitMs);
+    }
+
+    const stillRunning = await this.isRunning();
+    if (stillRunning || !httpQuitAttempted) {
+      await this.killProcess();
+      const deadline = Date.now() + Math.max(this.closeWaitMs * 6, 1500);
+      const pollStepMs = Math.max(10, Math.min(150, this.closeWaitMs));
+      while (Date.now() < deadline) {
+        if (!(await this.isRunning())) {
+          break;
+        }
+        await delay(pollStepMs);
+      }
+    }
+
+    this.resetTrackMemory();
+    return buildDisconnectedVlcStatus();
+  }
+
   async executeCommand(command: VlcCommandRequest): Promise<VlcPlaybackStatus> {
     if (command.action === 'play_file') {
       return this.playFile(command.path, command.fullscreen ?? true);
+    }
+
+    if (command.action === 'close_vlc') {
+      return this.closeVlc();
     }
 
     const currentStatus = await this.getStatus();

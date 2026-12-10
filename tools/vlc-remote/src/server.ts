@@ -31,6 +31,14 @@ export interface RemoteServerOptions {
   vlcClient: VlcClient;
   mediaService: MediaLibraryService;
   qbittorrentClient?: QbittorrentClient | null;
+  switchDisplay?: typeof switchWindowsDisplay;
+  displaySwitchDelayMs?: number;
+}
+
+const DEFAULT_DISPLAY_SWITCH_DELAY_MS = 900;
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 class BadRequestError extends Error {
@@ -134,6 +142,7 @@ function parseVlcCommandRequest(body: Record<string, unknown>): VlcCommandReques
     case 'pause':
     case 'toggle_pause':
     case 'stop':
+    case 'close_vlc':
     case 'toggle_mute':
     case 'toggle_fullscreen':
       return { action };
@@ -251,7 +260,11 @@ export function createRemoteServer(options: RemoteServerOptions): http.Server {
     vlcClient,
     mediaService,
     qbittorrentClient = null,
+    switchDisplay = switchWindowsDisplay,
+    displaySwitchDelayMs = DEFAULT_DISPLAY_SWITCH_DELAY_MS,
   } = options;
+
+  let shouldRestartVlcOnNextPlay = false;
 
   return http.createServer(async (req, res) => {
     try {
@@ -416,10 +429,32 @@ export function createRemoteServer(options: RemoteServerOptions): http.Server {
 
         if (autoDisplaySwitch) {
           try {
-            await switchWindowsDisplay('external');
+            const currentStatus = await vlcClient.getStatus();
+            if (currentStatus.vlcRunning) {
+              await vlcClient.closeVlc();
+            }
+            await switchDisplay('external');
+            if (displaySwitchDelayMs > 0) {
+              await delay(displaySwitchDelayMs);
+            }
+            shouldRestartVlcOnNextPlay = false;
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
             console.warn(`[WARN] No se pudo cambiar pantalla automáticamente: ${msg}`);
+          }
+        } else if (shouldRestartVlcOnNextPlay) {
+          try {
+            const currentStatus = await vlcClient.getStatus();
+            if (currentStatus.vlcRunning) {
+              await vlcClient.closeVlc();
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            console.warn(
+              `[WARN] No se pudo reiniciar VLC tras cambio de pantalla: ${msg}`
+            );
+          } finally {
+            shouldRestartVlcOnNextPlay = false;
           }
         }
 
@@ -449,6 +484,9 @@ export function createRemoteServer(options: RemoteServerOptions): http.Server {
         }
 
         const status = await vlcClient.executeCommand(command);
+        if (command.action === 'close_vlc') {
+          shouldRestartVlcOnNextPlay = false;
+        }
         const enriched = await attachMatchedTmdbId(status, mediaService);
         sendJson(res, 200, enriched);
         return;
@@ -462,8 +500,31 @@ export function createRemoteServer(options: RemoteServerOptions): http.Server {
           );
         }
 
-        const result = await switchWindowsDisplay(body.mode);
-        sendJson(res, 200, { ok: true, ...result });
+        let vlcClosed = false;
+        try {
+          const currentStatus = await vlcClient.getStatus();
+          if (currentStatus.vlcRunning && currentStatus.state === 'stopped') {
+            await vlcClient.closeVlc();
+            vlcClosed = true;
+            shouldRestartVlcOnNextPlay = false;
+          } else if (currentStatus.vlcRunning) {
+            shouldRestartVlcOnNextPlay = true;
+          } else {
+            shouldRestartVlcOnNextPlay = false;
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          console.warn(
+            `[WARN] No se pudo verificar/cerrar VLC antes de cambiar pantalla: ${msg}`
+          );
+        }
+
+        const result = await switchDisplay(body.mode);
+        if (displaySwitchDelayMs > 0) {
+          await delay(displaySwitchDelayMs);
+        }
+
+        sendJson(res, 200, { ok: true, ...result, vlcClosed });
         return;
       }
 

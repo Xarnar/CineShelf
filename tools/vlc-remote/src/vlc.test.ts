@@ -403,3 +403,307 @@ test('GET /library/match validates tmdbId and returns cached match payload', asy
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('VlcClient.closeVlc falls back to killVlcProcess when HTTP quit is ignored and clears selected tracks', async () => {
+  const originalFetch = globalThis.fetch;
+  let vlcAlive = true;
+  let killCalls = 0;
+  const commandsSeen: string[] = [];
+
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    const cmd = url.searchParams.get('command');
+    if (cmd) {
+      commandsSeen.push(cmd);
+    }
+
+    if (!vlcAlive) {
+      throw new Error('ECONNREFUSED');
+    }
+
+    return new Response(
+      JSON.stringify({
+        state: 'playing',
+        information: {
+          category: {
+            meta: { filename: 'Movie.mkv' },
+            'Stream 1': { Type: 'Audio', Language: 'English' },
+            'Stream 2': { Type: 'Subtitle', Language: 'Spanish' },
+          },
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const client = new VlcClient({
+      vlcPath: 'vlc.exe',
+      httpPort: 8081,
+      httpPassword: 'pwd',
+      closeWaitMs: 10,
+      killVlcProcess: async () => {
+        killCalls += 1;
+        vlcAlive = false;
+      },
+    });
+
+    // Select a subtitle track first so we can verify track memory is cleared after closeVlc
+    const beforeClose = await client.executeCommand({
+      action: 'set_subtitle_track',
+      trackId: 2,
+    });
+    assert.equal(beforeClose.subtitleTracks[0]?.selected, true);
+
+    const closed = await client.executeCommand({ action: 'close_vlc' });
+    assert.equal(closed.vlcRunning, false);
+    assert.equal(closed.state, 'stopped');
+    assert.equal(killCalls, 1);
+    assert.equal(commandsSeen.includes('quit'), true);
+
+    // Simulate VLC starting again on the same file; previous track selection must be cleared
+    vlcAlive = true;
+    const afterReopen = await client.getStatus();
+    assert.equal(afterReopen.vlcRunning, true);
+    assert.equal(afterReopen.subtitleTracks[0]?.selected, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('VlcClient.closeVlc skips killVlcProcess when HTTP quit stops VLC cleanly', async () => {
+  const originalFetch = globalThis.fetch;
+  let vlcAlive = true;
+  let killCalls = 0;
+
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    const cmd = url.searchParams.get('command');
+    if (cmd === 'quit') {
+      vlcAlive = false;
+      return new Response(JSON.stringify({ state: 'stopped' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (!vlcAlive) {
+      throw new Error('ECONNREFUSED');
+    }
+    return new Response(JSON.stringify({ state: 'stopped' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    const client = new VlcClient({
+      vlcPath: 'vlc.exe',
+      httpPort: 8081,
+      httpPassword: 'pwd',
+      closeWaitMs: 10,
+      killVlcProcess: async () => {
+        killCalls += 1;
+      },
+    });
+
+    const closed = await client.closeVlc();
+    assert.equal(closed.vlcRunning, false);
+    assert.equal(killCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('POST /command close_vlc and POST /system/display cleanly close stopped VLC before switching display', async () => {
+  const events: string[] = [];
+  let vlcState: 'stopped' | 'playing' | 'off' = 'stopped';
+
+  const vlcClient = new VlcClient({
+    vlcPath: 'vlc.exe',
+    httpPort: 8081,
+    httpPassword: 'pwd',
+    closeWaitMs: 5,
+    killVlcProcess: async () => {},
+  });
+
+  vlcClient.getStatus = async () => {
+    if (vlcState === 'off') {
+      return buildDisconnectedVlcStatus();
+    }
+    return {
+      ...buildDisconnectedVlcStatus(),
+      vlcRunning: true,
+      state: vlcState,
+    };
+  };
+
+  vlcClient.closeVlc = async () => {
+    events.push('close_vlc');
+    vlcState = 'off';
+    return buildDisconnectedVlcStatus();
+  };
+
+  const server = createRemoteServer({
+    remoteToken: 'display-secret',
+    enablePowerControls: false,
+    autoDisplaySwitch: false,
+    vlcClient,
+    mediaService: new MediaLibraryService({ mediaDirs: [] }),
+    displaySwitchDelayMs: 25,
+    switchDisplay: async (mode) => {
+      events.push(`display:${mode}`);
+      return { mode, flag: `/${mode}` };
+    },
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  try {
+    // 1. Stopped VLC is closed before switching display, and endpoint waits for settle delay
+    const start = Date.now();
+    const displayRes = await fetch(`${baseUrl}/system/display`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Remote-Token': 'display-secret',
+      },
+      body: JSON.stringify({ mode: 'external' }),
+    });
+    const elapsed = Date.now() - start;
+    assert.equal(displayRes.status, 200);
+    const displayBody = (await displayRes.json()) as {
+      ok: boolean;
+      mode: string;
+      vlcClosed: boolean;
+    };
+    assert.equal(displayBody.ok, true);
+    assert.equal(displayBody.mode, 'external');
+    assert.equal(displayBody.vlcClosed, true);
+    assert.deepEqual(events, ['close_vlc', 'display:external']);
+    assert.ok(elapsed >= 20, `Expected settle delay >= 20ms, got ${elapsed}ms`);
+
+    // 2. Playing VLC is NOT closed during manual display switch
+    events.length = 0;
+    vlcState = 'playing';
+    const playingDisplayRes = await fetch(`${baseUrl}/system/display`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Remote-Token': 'display-secret',
+      },
+      body: JSON.stringify({ mode: 'internal' }),
+    });
+    assert.equal(playingDisplayRes.status, 200);
+    const playingBody = (await playingDisplayRes.json()) as {
+      ok: boolean;
+      vlcClosed: boolean;
+    };
+    assert.equal(playingBody.vlcClosed, false);
+    assert.deepEqual(events, ['display:internal']);
+
+    // 3. Explicit close_vlc command terminates VLC and returns vlcRunning=false
+    events.length = 0;
+    const closeRes = await fetch(`${baseUrl}/command`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Remote-Token': 'display-secret',
+      },
+      body: JSON.stringify({ action: 'close_vlc' }),
+    });
+    assert.equal(closeRes.status, 200);
+    const closeBody = (await closeRes.json()) as {
+      vlcRunning: boolean;
+      state: string;
+    };
+    assert.equal(closeBody.vlcRunning, false);
+    assert.equal(closeBody.state, 'stopped');
+    assert.deepEqual(events, ['close_vlc']);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('POST /play with autoDisplaySwitch closes existing VLC before switching to external display and launching playback', async () => {
+  const events: string[] = [];
+  let vlcRunning = true;
+
+  const vlcClient = new VlcClient({
+    vlcPath: 'vlc.exe',
+    httpPort: 8081,
+    httpPassword: 'pwd',
+    closeWaitMs: 5,
+    killVlcProcess: async () => {},
+  });
+
+  vlcClient.getStatus = async () => ({
+    ...buildDisconnectedVlcStatus(),
+    vlcRunning,
+    state: vlcRunning ? 'paused' : 'stopped',
+  });
+
+  vlcClient.closeVlc = async () => {
+    events.push('close_vlc');
+    vlcRunning = false;
+    return buildDisconnectedVlcStatus();
+  };
+
+  vlcClient.playFile = async (filePath) => {
+    events.push(`play:${filePath}`);
+    vlcRunning = true;
+    return {
+      ...buildDisconnectedVlcStatus(),
+      vlcRunning: true,
+      state: 'playing',
+      filename: 'test.ts',
+    };
+  };
+
+  const mediaService = new MediaLibraryService({ mediaDirs: [process.cwd()] });
+  const existingFile = new URL('./vlc.test.ts', import.meta.url);
+  const existingPath = decodeURIComponent(existingFile.pathname).replace(/^\/([A-Za-z]:)/, '$1');
+  mediaService.assertSafePath = () => existingPath;
+
+  const server = createRemoteServer({
+    remoteToken: 'play-secret',
+    enablePowerControls: false,
+    autoDisplaySwitch: true,
+    vlcClient,
+    mediaService,
+    displaySwitchDelayMs: 25,
+    switchDisplay: async (mode) => {
+      events.push(`display:${mode}`);
+      return { mode, flag: `/${mode}` };
+    },
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  try {
+    const start = Date.now();
+    const res = await fetch(`${baseUrl}/play`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Remote-Token': 'play-secret',
+      },
+      body: JSON.stringify({ path: existingPath, fullscreen: true }),
+    });
+    const elapsed = Date.now() - start;
+    assert.equal(res.status, 200);
+    assert.deepEqual(events, [
+      'close_vlc',
+      'display:external',
+      `play:${existingPath}`,
+    ]);
+    assert.ok(elapsed >= 20, `Expected settle delay >= 20ms, got ${elapsed}ms`);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

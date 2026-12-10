@@ -82,6 +82,7 @@ export type VlcCommandRequest =
   | { action: 'pause' }
   | { action: 'toggle_pause' }
   | { action: 'stop' }
+  | { action: 'close_vlc' }
   | { action: 'seek'; seconds: number; relative?: boolean }
   | { action: 'seek_position'; position: number }
   | { action: 'set_volume'; volume: number }

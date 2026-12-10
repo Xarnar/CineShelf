@@ -42,6 +42,7 @@ export interface VlcPlayResponse {
 export interface WindowsActionResponse {
   ok: boolean;
   message?: string;
+  vlcClosed?: boolean;
 }
 
 export type VlcClientErrorCode =
@@ -192,6 +193,11 @@ export async function playWithDisplayPreference<T>(
   try {
     const prefs = await getVlcPreferences();
     if (prefs.autoSwitchToTv) {
+      try {
+        await sendCommand(config, { action: 'close_vlc' });
+      } catch {
+        // Ignore if VLC is already closed or agent does not support close_vlc
+      }
       await setDisplayMode(config, 'external');
     }
   } catch {
@@ -426,7 +432,8 @@ export async function sendCommand(
   return requestJson<VlcPlaybackStatus>(config, '/command', {
     method: 'POST',
     body: command,
-    timeoutMs: DEFAULT_TIMEOUT_MS,
+    timeoutMs:
+      command.action === 'close_vlc' ? PLAY_TIMEOUT_MS : DEFAULT_TIMEOUT_MS,
   });
 }
 

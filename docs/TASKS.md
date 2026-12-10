@@ -160,7 +160,7 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **Archivos:** `tools/vlc-remote/src/vlc.ts`, `tools/vlc-remote/src/vlc.test.ts`, `tools/vlc-remote/src/media.ts`, `tools/vlc-remote/src/server.ts`, `apps/mobile/src/lib/vlcClient.ts`, `apps/mobile/src/app/(tabs)/remote.tsx`, `apps/mobile/src/app/(tabs)/library.tsx`, `apps/mobile/src/app/movie/[id].tsx`.
   - **DoD:** `npm run typecheck` y `npm run test` en verde; sin bucles de recarga en `Biblioteca`/`Archivos` ante error o lista vacía; subtítulos embebidos y `.srt`/`.ass` externos accesibles desde el modal de subtítulos; `"▶ Ver en VLC"` visible de forma fiable en `movie/[id].tsx`.
 
-- [ ] **T-32: Cerrar VLC desde el Móvil y Reinicio Limpio al Cambiar Pantalla HDMI (`packages/shared` + `tools/vlc-remote` + `apps/mobile`)**
+- [x] **T-32: Cerrar VLC desde el Móvil y Reinicio Limpio al Cambiar Pantalla HDMI (`packages/shared` + `tools/vlc-remote` + `apps/mobile`)**
   - **Objetivo:** Permitir cerrar el proceso `vlc.exe` desde la app móvil y evitar el desbordamiento de ventana cuando se conecta el HDMI después de haber abierto VLC en el monitor del PC:
     1. Añadir la acción `'close_vlc'` a `VlcCommandRequest` en `packages/shared/src/types/vlc.ts`.
     2. En `tools/vlc-remote/src/vlc.ts` y `server.ts`, implementar `closeVlc()` (intentando comando HTTP `quit` o `taskkill /IM vlc.exe /F` en Windows y limpiando estado de pistas seleccionadas).
