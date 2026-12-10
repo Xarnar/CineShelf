@@ -28,7 +28,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRealtimeSync } from '@/hooks/useRealtimeSync';
 import { fetchUserLibrary } from '@/lib/library';
 import { colors, radii, sharedStyles, spacing } from '@/lib/theme';
-import { getLibrary, getVlcConfig, isVlcConfigReady } from '@/lib/vlcClient';
+import {
+  getLibrary,
+  getVlcConfig,
+  isVlcConfigReady,
+  LIBRARY_TIMEOUT_MS,
+} from '@/lib/vlcClient';
 import { useAuth } from '@/providers/AuthProvider';
 
 type StatusFilter = MovieStatus | 'all';
@@ -127,7 +132,7 @@ export default function LibraryScreen() {
         setPcTmdbIds(new Set());
         return;
       }
-      const matches = await getLibrary(config, { timeoutMs: 3000 });
+      const matches = await getLibrary(config, { timeoutMs: LIBRARY_TIMEOUT_MS });
       if (isActive && !isActive()) return;
       setPcTmdbIds(new Set(matches.map((match) => match.tmdbId)));
     } catch {

@@ -296,6 +296,25 @@ export function createRemoteServer(options: RemoteServerOptions): http.Server {
         return;
       }
 
+      if (method === 'GET' && pathname === '/library/match') {
+        const rawTmdbId = url.searchParams.get('tmdbId');
+        const tmdbId =
+          rawTmdbId && /^\d+$/.test(rawTmdbId.trim())
+            ? Number.parseInt(rawTmdbId.trim(), 10)
+            : Number.NaN;
+        if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
+          throw new BadRequestError('Parámetro "tmdbId" inválido o ausente.');
+        }
+        const refreshParam = url.searchParams.get('refresh');
+        const forceRefresh = refreshParam === '1' || refreshParam === 'true';
+        const match = await mediaService.findCachedMatchByTmdbId(
+          tmdbId,
+          forceRefresh
+        );
+        sendJson(res, 200, { match });
+        return;
+      }
+
       if (method === 'GET' && pathname === '/files') {
         const dirParam = url.searchParams.get('dir') ?? undefined;
         const listing = await mediaService.listDirectory(dirParam);

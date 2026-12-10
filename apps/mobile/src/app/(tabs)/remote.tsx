@@ -38,6 +38,7 @@ import {
   checkHealth,
   DEFAULT_VLC_PORT,
   getLibrary,
+  getLibraryMatch,
   getStatus,
   getTorrents,
   getVlcConfig,
@@ -61,9 +62,13 @@ type RemoteSection = 'controls' | 'library' | 'files' | 'downloads';
 type TrackPickerKind = 'audio' | 'subtitle';
 
 interface TrackPickerOption {
-  id: number;
+  key: string;
+  kind: 'track' | 'external_subtitle';
+  id?: number;
+  path?: string;
   label: string;
   subtitle?: string | null;
+  badge?: string;
   selected: boolean;
 }
 
@@ -142,6 +147,36 @@ function formatTrackLabel(track: VlcTrack): string {
 
 function formatTrackCount(count: number): string {
   return count === 1 ? '1 disponible' : `${count} disponibles`;
+}
+
+function getFilenameFromPath(filePath: string): string {
+  const parts = filePath.split(/[\\/]/);
+  return parts[parts.length - 1] || filePath;
+}
+
+function getFileExtensionLabel(filePath: string): string {
+  const name = getFilenameFromPath(filePath);
+  const dotIdx = name.lastIndexOf('.');
+  if (dotIdx <= 0 || dotIdx === name.length - 1) return 'SUB';
+  return name.slice(dotIdx + 1).toUpperCase();
+}
+
+function formatSubtitleSummaryCount(
+  embeddedCount: number,
+  externalCount: number
+): string {
+  const parts: string[] = [];
+  if (embeddedCount > 0) {
+    parts.push(formatTrackCount(embeddedCount));
+  }
+  if (externalCount > 0) {
+    parts.push(
+      externalCount === 1
+        ? '1 archivo externo'
+        : `${externalCount} archivos externos`
+    );
+  }
+  return parts.length > 0 ? parts.join(' · ') : 'Sin pistas detectadas';
 }
 
 function formatDownloadSpeed(bytesPerSec: number): string {
@@ -343,7 +378,7 @@ interface TrackPickerModalProps {
   options: TrackPickerOption[];
   countLabel: string;
   emptyMessage: string;
-  onSelect: (trackId: number) => void;
+  onSelect: (option: TrackPickerOption) => void;
   onClose: () => void;
 }
 
@@ -446,7 +481,7 @@ function TrackPickerModal({
 
           <FlatList
             data={filteredOptions}
-            keyExtractor={(item) => String(item.id)}
+            keyExtractor={(item) => item.key}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator
             style={styles.trackModalFlatList}
@@ -462,7 +497,7 @@ function TrackPickerModal({
             }
             renderItem={({ item }) => (
               <Pressable
-                onPress={() => onSelect(item.id)}
+                onPress={() => onSelect(item)}
                 style={({ pressed }) => [
                   styles.trackOptionRow,
                   item.selected && styles.trackOptionRowActive,
@@ -485,13 +520,22 @@ function TrackPickerModal({
                     </Text>
                   ) : null}
                 </View>
-                {item.selected ? (
-                  <Ionicons
-                    name="checkmark-circle"
-                    size={20}
-                    color={colors.primary}
-                  />
-                ) : null}
+                <View style={styles.trackOptionRight}>
+                  {item.badge ? (
+                    <View style={styles.trackOptionBadge}>
+                      <Text style={styles.trackOptionBadgeText}>
+                        {item.badge}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {item.selected ? (
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={20}
+                      color={colors.primary}
+                    />
+                  ) : null}
+                </View>
               </Pressable>
             )}
           />
@@ -537,12 +581,25 @@ export default function RemoteScreen() {
   const [isLoadingLibrary, setIsLoadingLibrary] = useState(false);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [playingItemKey, setPlayingItemKey] = useState<string | null>(null);
+  const hasAttemptedLibraryLoadRef = useRef(false);
+
+  // Active playing media external subtitles state
+  const [activeMatchedMedia, setActiveMatchedMedia] =
+    useState<MatchedMovieMedia | null>(null);
+  const [playingFileSubtitles, setPlayingFileSubtitles] = useState<{
+    filename: string;
+    subtitleFiles: string[];
+  } | null>(null);
+  const [loadedExternalSubPath, setLoadedExternalSubPath] = useState<
+    string | null
+  >(null);
 
   // Folder browser state
   const [directoryListing, setDirectoryListing] =
     useState<LocalDirectoryListing | null>(null);
   const [isLoadingFiles, setIsLoadingFiles] = useState(false);
   const [filesError, setFilesError] = useState<string | null>(null);
+  const hasAttemptedFilesLoadRef = useRef(false);
 
   // qBittorrent PC downloads state
   const [torrentsResponse, setTorrentsResponse] =
@@ -855,6 +912,7 @@ export default function RemoteScreen() {
   const loadLibrary = useCallback(
     async (refresh = false) => {
       if (!isVlcConfigReady(config)) return;
+      hasAttemptedLibraryLoadRef.current = true;
       setIsLoadingLibrary(true);
       setLibraryError(null);
       try {
@@ -876,6 +934,7 @@ export default function RemoteScreen() {
   const loadDirectory = useCallback(
     async (dir?: string) => {
       if (!isVlcConfigReady(config)) return;
+      hasAttemptedFilesLoadRef.current = true;
       setIsLoadingFiles(true);
       setFilesError(null);
       try {
@@ -923,26 +982,63 @@ export default function RemoteScreen() {
     [config]
   );
 
-  // Lazy-load Library or Files when switching tabs
+  // Lazy-load Library or Files once when entering the section (manual refresh/retry thereafter)
   useEffect(() => {
     if (!isVlcConfigReady(config) || showSettings) return;
-    if (activeSection === 'library' && libraryItems.length === 0 && !isLoadingLibrary) {
+    if (activeSection === 'library' && !hasAttemptedLibraryLoadRef.current) {
+      hasAttemptedLibraryLoadRef.current = true;
       void loadLibrary(false);
     }
-    if (activeSection === 'files' && !directoryListing && !isLoadingFiles) {
+    if (activeSection === 'files' && !hasAttemptedFilesLoadRef.current) {
+      hasAttemptedFilesLoadRef.current = true;
       void loadDirectory();
     }
-  }, [
-    activeSection,
-    config,
-    directoryListing,
-    isLoadingFiles,
-    isLoadingLibrary,
-    libraryItems.length,
-    loadDirectory,
-    loadLibrary,
-    showSettings,
-  ]);
+  }, [activeSection, config, loadDirectory, loadLibrary, showSettings]);
+
+  // Reset loaded external subtitle marker when active playback file changes
+  const activeFilename = status?.vlcRunning ? (status.filename ?? null) : null;
+  useEffect(() => {
+    setLoadedExternalSubPath(null);
+  }, [activeFilename]);
+
+  // Resolve matched media metadata (including external subtitleFiles) for the currently playing movie
+  const activeMatchedTmdbId =
+    status?.vlcRunning &&
+    typeof status.matchedTmdbId === 'number' &&
+    Number.isFinite(status.matchedTmdbId)
+      ? status.matchedTmdbId
+      : null;
+
+  useEffect(() => {
+    if (!isVlcConfigReady(config) || showSettings || activeMatchedTmdbId === null) {
+      setActiveMatchedMedia(null);
+      return;
+    }
+
+    const fromLibrary = libraryItems.find(
+      (item) => item.tmdbId === activeMatchedTmdbId
+    );
+    if (fromLibrary) {
+      setActiveMatchedMedia(fromLibrary);
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const match = await getLibraryMatch(config, activeMatchedTmdbId);
+        if (!cancelled) {
+          setActiveMatchedMedia(match);
+        }
+      } catch {
+        // Non-blocking: subtitle modal still works with embedded VLC tracks
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMatchedTmdbId, config, libraryItems, showSettings]);
 
   // Poll qBittorrent downloads every 3s while on Descargas PC tab
   useEffect(() => {
@@ -1012,7 +1108,14 @@ export default function RemoteScreen() {
       setConnectionError(null);
       setShowSettings(false);
       setLibraryItems([]);
+      setLibraryError(null);
+      hasAttemptedLibraryLoadRef.current = false;
       setDirectoryListing(null);
+      setFilesError(null);
+      hasAttemptedFilesLoadRef.current = false;
+      setActiveMatchedMedia(null);
+      setPlayingFileSubtitles(null);
+      setLoadedExternalSubPath(null);
       setTorrentsResponse(null);
       setTorrentsError(null);
       hasLoadedTorrentsRef.current = false;
@@ -1061,6 +1164,12 @@ export default function RemoteScreen() {
       try {
         const res = await playTmdbMovie(config, item.tmdbId, true);
         setStatus(res.status);
+        setActiveMatchedMedia(item);
+        setPlayingFileSubtitles({
+          filename: item.file.name,
+          subtitleFiles: item.file.subtitleFiles ?? [],
+        });
+        setLoadedExternalSubPath(null);
         setConnectionOnline(true);
         setConnectionError(null);
         setActiveSection('controls');
@@ -1093,6 +1202,11 @@ export default function RemoteScreen() {
       try {
         const res = await playFile(config, file.path, true);
         setStatus(res.status);
+        setPlayingFileSubtitles({
+          filename: file.name,
+          subtitleFiles: file.subtitleFiles ?? [],
+        });
+        setLoadedExternalSubPath(null);
         setConnectionOnline(true);
         setConnectionError(null);
         setActiveSection('controls');
@@ -1128,6 +1242,7 @@ export default function RemoteScreen() {
         );
         return;
       }
+      setLoadedExternalSubPath(subFile.path);
       await runCommand(
         { action: 'add_subtitle', path: subFile.path },
         `Subtítulo cargado: ${subFile.name}`
@@ -1227,14 +1342,24 @@ export default function RemoteScreen() {
   }, [confirmModal, showBanner]);
 
   const handleSelectTrackOption = useCallback(
-    (trackId: number) => {
+    (option: TrackPickerOption) => {
       const kind = activeTrackModal;
       setActiveTrackModal(null);
       if (!kind) return;
+      if (option.kind === 'external_subtitle' && option.path) {
+        setLoadedExternalSubPath(option.path);
+        void runCommand(
+          { action: 'add_subtitle', path: option.path },
+          `Subtítulo cargado: ${option.label}`
+        );
+        return;
+      }
+      if (option.id === undefined) return;
       if (kind === 'audio') {
-        void runCommand({ action: 'set_audio_track', trackId });
+        void runCommand({ action: 'set_audio_track', trackId: option.id });
       } else {
-        void runCommand({ action: 'set_subtitle_track', trackId });
+        setLoadedExternalSubPath(null);
+        void runCommand({ action: 'set_subtitle_track', trackId: option.id });
       }
     },
     [activeTrackModal, runCommand]
@@ -1251,6 +1376,64 @@ export default function RemoteScreen() {
     );
   }, [libraryItems, librarySearch]);
 
+  const vlcActive = Boolean(status?.vlcRunning);
+
+  const externalSubtitleFiles = useMemo(() => {
+    if (!vlcActive) return [];
+    const candidates: string[] = [];
+    const seen = new Set<string>();
+
+    const addPaths = (paths?: string[]) => {
+      if (!paths) return;
+      for (const p of paths) {
+        const trimmed = p.trim();
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          candidates.push(trimmed);
+        }
+      }
+    };
+
+    const lowerActiveFilename = activeFilename?.toLowerCase() ?? null;
+
+    if (
+      activeMatchedMedia &&
+      activeMatchedTmdbId !== null &&
+      activeMatchedMedia.tmdbId === activeMatchedTmdbId
+    ) {
+      addPaths(activeMatchedMedia.file.subtitleFiles);
+    }
+
+    const matchedInLibrary = libraryItems.find(
+      (item) =>
+        (activeMatchedTmdbId !== null && item.tmdbId === activeMatchedTmdbId) ||
+        (lowerActiveFilename !== null &&
+          item.file.name.toLowerCase() === lowerActiveFilename)
+    );
+    if (matchedInLibrary) {
+      addPaths(matchedInLibrary.file.subtitleFiles);
+    }
+
+    if (
+      playingFileSubtitles &&
+      lowerActiveFilename !== null &&
+      playingFileSubtitles.filename.toLowerCase() === lowerActiveFilename
+    ) {
+      addPaths(playingFileSubtitles.subtitleFiles);
+    }
+
+    return candidates;
+  }, [
+    activeFilename,
+    activeMatchedMedia,
+    activeMatchedTmdbId,
+    libraryItems,
+    playingFileSubtitles,
+    vlcActive,
+  ]);
+
   if (!configLoaded) {
     return (
       <View style={sharedStyles.centered}>
@@ -1260,7 +1443,6 @@ export default function RemoteScreen() {
   }
 
   const isPlaying = status?.state === 'playing';
-  const vlcActive = Boolean(status?.vlcRunning);
   const currentPosition =
     scrubPosition !== null ? scrubPosition : (status?.position ?? 0);
   const durationSeconds = status?.durationSeconds ?? 0;
@@ -1280,11 +1462,19 @@ export default function RemoteScreen() {
     audioTracks.find((track) => track.selected) ?? null;
   const selectedSubtitleTrack =
     subtitleTracks.find((track) => track.selected) ?? null;
-  const hasSelectedSubtitle = selectedSubtitleTrack !== null;
+  const hasSelectedSubtitle =
+    selectedSubtitleTrack !== null || loadedExternalSubPath !== null;
+
+  const subtitleCountLabel = formatSubtitleSummaryCount(
+    subtitleTracks.length,
+    externalSubtitleFiles.length
+  );
 
   const trackModalOptions: TrackPickerOption[] =
     activeTrackModal === 'audio'
       ? audioTracks.map((track) => ({
+          key: `audio-${track.id}`,
+          kind: 'track',
           id: track.id,
           label: formatTrackLabel(track),
           selected: track.selected,
@@ -1292,15 +1482,30 @@ export default function RemoteScreen() {
       : activeTrackModal === 'subtitle'
         ? [
             {
+              key: 'sub-disable',
+              kind: 'track',
               id: -1,
-              label: 'Desactivar',
+              label: 'Desactivar subtítulos',
               subtitle: 'Sin subtítulos en pantalla',
               selected: !hasSelectedSubtitle,
             },
             ...subtitleTracks.map((track) => ({
+              key: `sub-track-${track.id}`,
+              kind: 'track' as const,
               id: track.id,
               label: formatTrackLabel(track),
+              subtitle:
+                externalSubtitleFiles.length > 0 ? 'Pista en VLC' : undefined,
               selected: track.selected,
+            })),
+            ...externalSubtitleFiles.map((subPath) => ({
+              key: `sub-ext-${subPath}`,
+              kind: 'external_subtitle' as const,
+              path: subPath,
+              label: getFilenameFromPath(subPath),
+              subtitle: 'Subtítulo externo · Toca para cargar en VLC',
+              badge: getFileExtensionLabel(subPath),
+              selected: loadedExternalSubPath === subPath,
             })),
           ]
         : [];
@@ -2144,12 +2349,12 @@ export default function RemoteScreen() {
                       >
                         {selectedSubtitleTrack
                           ? formatTrackLabel(selectedSubtitleTrack)
-                          : 'Desactivados'}
+                          : loadedExternalSubPath
+                            ? getFilenameFromPath(loadedExternalSubPath)
+                            : 'Desactivados'}
                       </Text>
                       <Text style={styles.trackSelectorMeta} numberOfLines={1}>
-                        {subtitleTracks.length > 0
-                          ? formatTrackCount(subtitleTracks.length)
-                          : 'Sin pistas detectadas'}
+                        {subtitleCountLabel}
                       </Text>
                     </View>
                     <Ionicons
@@ -2435,6 +2640,16 @@ export default function RemoteScreen() {
                     color={colors.dangerText}
                   />
                   <Text style={styles.inlineErrorText}>{libraryError}</Text>
+                  <Pressable
+                    onPress={() => void loadLibrary(true)}
+                    disabled={isLoadingLibrary}
+                    style={({ pressed }) => [
+                      styles.retryChip,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.retryChipText}>Reintentar</Text>
+                  </Pressable>
                 </View>
               ) : null}
 
@@ -2618,6 +2833,18 @@ export default function RemoteScreen() {
                     color={colors.dangerText}
                   />
                   <Text style={styles.inlineErrorText}>{filesError}</Text>
+                  <Pressable
+                    onPress={() =>
+                      void loadDirectory(directoryListing?.currentPath)
+                    }
+                    disabled={isLoadingFiles}
+                    style={({ pressed }) => [
+                      styles.retryChip,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.retryChipText}>Reintentar</Text>
+                  </Pressable>
                 </View>
               ) : null}
 
@@ -3070,9 +3297,7 @@ export default function RemoteScreen() {
         countLabel={
           activeTrackModal === 'audio'
             ? formatTrackCount(audioTracks.length)
-            : subtitleTracks.length > 0
-              ? formatTrackCount(subtitleTracks.length)
-              : 'Sin pistas detectadas'
+            : subtitleCountLabel
         }
         emptyMessage={
           activeTrackModal === 'audio'
@@ -3755,6 +3980,24 @@ const styles = StyleSheet.create({
   trackOptionSubtitle: {
     color: colors.textMuted,
     fontSize: 11,
+  },
+  trackOptionRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs + 2,
+  },
+  trackOptionBadge: {
+    paddingHorizontal: spacing.xs + 2,
+    paddingVertical: 2,
+    borderRadius: radii.sm,
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  trackOptionBadgeText: {
+    color: colors.primaryLight,
+    fontSize: 10,
+    fontWeight: '800',
   },
   trackModalEmpty: {
     paddingVertical: spacing.xl,

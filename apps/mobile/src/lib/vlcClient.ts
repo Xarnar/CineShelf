@@ -16,6 +16,7 @@ const STORAGE_KEY = 'cineshelf.vlc.connection.v1';
 const PREFERENCES_STORAGE_KEY = 'cineshelf.vlc.preferences.v1';
 const DEFAULT_TIMEOUT_MS = 4000;
 const HEALTH_TIMEOUT_MS = 3000;
+export const LIBRARY_TIMEOUT_MS = 10000;
 const PLAY_TIMEOUT_MS = 12000;
 
 export interface VlcConnectionConfig {
@@ -331,14 +332,47 @@ export async function getLibrary(
   const query = options?.refresh ? '?refresh=1' : '';
   return requestJson<MatchedMovieMedia[]>(config, `/library${query}`, {
     method: 'GET',
-    timeoutMs: options?.timeoutMs ?? PLAY_TIMEOUT_MS,
+    timeoutMs: options?.timeoutMs ?? LIBRARY_TIMEOUT_MS,
   });
+}
+
+export async function getLibraryMatch(
+  config: VlcConnectionConfig,
+  tmdbId: number,
+  options?: { refresh?: boolean; timeoutMs?: number }
+): Promise<MatchedMovieMedia | null> {
+  const params = new URLSearchParams({ tmdbId: String(tmdbId) });
+  if (options?.refresh) {
+    params.set('refresh', '1');
+  }
+  const timeoutMs = options?.timeoutMs ?? LIBRARY_TIMEOUT_MS;
+
+  try {
+    const response = await requestJson<{ match: MatchedMovieMedia | null }>(
+      config,
+      `/library/match?${params.toString()}`,
+      {
+        method: 'GET',
+        timeoutMs,
+      }
+    );
+    return response?.match ?? null;
+  } catch (err) {
+    if (err instanceof VlcClientError && err.status === 404) {
+      const library = await getLibrary(config, {
+        refresh: options?.refresh,
+        timeoutMs,
+      });
+      return library.find((item) => item.tmdbId === tmdbId) ?? null;
+    }
+    throw err;
+  }
 }
 
 export async function listFiles(
   config: VlcConnectionConfig,
   dir?: string,
-  timeoutMs = DEFAULT_TIMEOUT_MS
+  timeoutMs = LIBRARY_TIMEOUT_MS
 ): Promise<LocalDirectoryListing> {
   const query = dir ? `?dir=${encodeURIComponent(dir)}` : '';
   return requestJson<LocalDirectoryListing>(config, `/files${query}`, {

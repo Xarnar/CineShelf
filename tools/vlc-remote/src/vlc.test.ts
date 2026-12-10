@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { MediaLibraryService } from './media.ts';
+import { createRemoteServer } from './server.ts';
 import {
   buildVlcForegroundScript,
   encodePowerShellCommand,
@@ -7,6 +9,7 @@ import {
   normalizeVlcVolume,
   parseVlcStatus,
   percentToVlcVolume,
+  VlcClient,
 } from './vlc.ts';
 
 test('normalizeVlcVolume maps VLC 0..512 scale to 0..200%', () => {
@@ -298,4 +301,105 @@ test('encodePowerShellCommand produces UTF-16LE base64 for -EncodedCommand', () 
   const encoded = encodePowerShellCommand(script);
   assert.equal(Buffer.from(encoded, 'base64').toString('utf16le'), script);
   assert.match(encoded, /^[A-Za-z0-9+/]+=*$/);
+});
+
+test('parseVlcStatus detects localized and technical subtitle stream types (subtit*, spu, text/texto, subpicture)', () => {
+  const status = parseVlcStatus(
+    {
+      state: 'playing',
+      information: {
+        category: {
+          'Stream 0': { Type: 'Video', Codec: 'H264' },
+          'Stream 1': { Type: 'Audio', Language: 'English' },
+          'Stream 2': { Type: 'Subtitle', Language: 'English' },
+          'Emisión 3': { Tipo: 'Subtítulos', Idioma: 'Español', Título: 'Forzados' },
+          'Stream 4': { Type: 'SPU', Language: 'Japanese', Codec: 'PGS' },
+          'Stream 5': { Type: 'Text', Language: 'French', Codec: 'SRT' },
+          'Emisión 6': { Tipo: 'Texto', Idioma: 'Español (Latinoamérica)' },
+          'Stream 7': { Type: 'Subpicture', Language: 'Portuguese', Codec: 'VobSub' },
+          'Stream 8': { Type: 'Text subtitle', Language: 'German' },
+        },
+      },
+    },
+    {
+      selectedSubtitleTrackId: -1,
+    }
+  );
+
+  assert.equal(status.audioTracks.length, 1);
+  assert.equal(status.subtitleTracks.length, 7);
+  assert.deepEqual(
+    status.subtitleTracks.map((t) => t.id),
+    [2, 3, 4, 5, 6, 7, 8]
+  );
+  assert.equal(status.subtitleTracks[1]?.name, 'Español — Forzados');
+  assert.equal(
+    status.subtitleTracks.every((t) => t.selected === false),
+    true
+  );
+});
+
+test('GET /library/match validates tmdbId and returns cached match payload', async () => {
+  const mediaService = new MediaLibraryService({ mediaDirs: [] });
+  const fakeMatch = {
+    tmdbId: 693134,
+    userMovieId: 'um-1',
+    title: 'Dune: Part Two',
+    originalTitle: 'Dune: Part Two',
+    releaseYear: 2024,
+    posterPath: '/poster.jpg',
+    file: {
+      id: 'abc123',
+      name: 'Dune.Part.Two.2024.mkv',
+      path: 'D:\\Peliculas\\Dune.Part.Two.2024.mkv',
+      relativePath: 'Dune.Part.Two.2024.mkv',
+      directory: 'D:\\Peliculas',
+      extension: '.mkv',
+      sizeBytes: 2_000_000_000,
+      modifiedAt: '2026-01-01T00:00:00.000Z',
+      subtitleFiles: ['D:\\Peliculas\\Dune.Part.Two.2024.es.srt'],
+    },
+  };
+
+  mediaService.getMatchedLibrary = async () => [fakeMatch];
+
+  const server = createRemoteServer({
+    remoteToken: 'match-secret',
+    enablePowerControls: false,
+    autoDisplaySwitch: false,
+    vlcClient: new VlcClient({
+      vlcPath: 'vlc.exe',
+      httpPort: 8081,
+      httpPassword: 'pwd',
+    }),
+    mediaService,
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  try {
+    const badRes = await fetch(`${baseUrl}/library/match?tmdbId=abc`, {
+      headers: { 'X-Remote-Token': 'match-secret' },
+    });
+    assert.equal(badRes.status, 400);
+
+    const hitRes = await fetch(`${baseUrl}/library/match?tmdbId=693134`, {
+      headers: { 'X-Remote-Token': 'match-secret' },
+    });
+    assert.equal(hitRes.status, 200);
+    const hitBody = (await hitRes.json()) as { match: typeof fakeMatch | null };
+    assert.deepEqual(hitBody.match, fakeMatch);
+
+    const missRes = await fetch(`${baseUrl}/library/match?tmdbId=999999`, {
+      headers: { 'X-Remote-Token': 'match-secret' },
+    });
+    assert.equal(missRes.status, 200);
+    const missBody = (await missRes.json()) as { match: unknown };
+    assert.equal(missBody.match, null);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

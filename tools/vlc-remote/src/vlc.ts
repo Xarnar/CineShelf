@@ -110,7 +110,10 @@ function buildTrackName(
   const description =
     getStringField(streamInfo, 'Description') ??
     getStringField(streamInfo, 'Descripción') ??
-    getStringField(streamInfo, 'Descripcion');
+    getStringField(streamInfo, 'Descripcion') ??
+    getStringField(streamInfo, 'Title') ??
+    getStringField(streamInfo, 'Título') ??
+    getStringField(streamInfo, 'Titulo');
   const codec =
     getStringField(streamInfo, 'Codec') ??
     getStringField(streamInfo, 'Códec');
@@ -138,6 +141,24 @@ function buildTrackName(
   }
 
   return kind === 'audio' ? `Audio #${streamId}` : `Subtítulo #${streamId}`;
+}
+
+function isSubtitleStreamType(typeValue: string | undefined): boolean {
+  if (!typeValue) {
+    return false;
+  }
+  const normalized = typeValue.trim();
+  return (
+    normalized.startsWith('subtit') ||
+    normalized.includes('subtit') ||
+    normalized === 'spu' ||
+    normalized.startsWith('spu ') ||
+    normalized.includes('subpicture') ||
+    normalized === 'text' ||
+    normalized === 'texto' ||
+    normalized.startsWith('text ') ||
+    normalized.startsWith('texto ')
+  );
 }
 
 const ACTIVE_AUDIO_DECODE_KEYS = new Set([
@@ -277,10 +298,7 @@ export function parseVlcStatus(
           raw.audio_track
         ),
       });
-    } else if (
-      typeValue !== undefined &&
-      (typeValue.startsWith('subtit') || typeValue === 'spu')
-    ) {
+    } else if (isSubtitleStreamType(typeValue)) {
       const language =
         getStringField(streamObj, 'Language') ?? getStringField(streamObj, 'Idioma');
       subtitleTracks.push({
@@ -814,6 +832,7 @@ export class VlcClient {
         break;
 
       case 'add_subtitle':
+        this.selectedSubtitleTrackId = null;
         raw = await this.fetchRawStatus({
           command: 'addsubtitle',
           val: command.path,

@@ -279,6 +279,7 @@ export class MediaLibraryService {
   private cachedLibrary: UserMovieWithDetails[] = [];
   private cachedMatched: MatchedMovieMedia[] = [];
   private lastRefreshedAt = 0;
+  private refreshPromise: Promise<MatchedMovieMedia[]> | null = null;
 
   constructor(config: MediaLibraryConfig) {
     this.mediaDirs = normalizeMediaDirs(config.mediaDirs);
@@ -335,6 +336,15 @@ export class MediaLibraryService {
     console.log(
       `Sesión iniciada en Supabase como ${data.user.email ?? this.userId}.`
     );
+
+    if (this.mediaDirs.length > 0) {
+      void this.refreshMatchedLibrary().catch((err) => {
+        const message = err instanceof Error ? err.message : String(err);
+        console.warn(
+          `[WARN] No se pudo precargar la biblioteca local al iniciar: ${message}`
+        );
+      });
+    }
   }
 
   assertSafePath(targetPath: string): string {
@@ -372,64 +382,95 @@ export class MediaLibraryService {
     );
   }
 
+  private refreshMatchedLibrary(): Promise<MatchedMovieMedia[]> {
+    if (this.refreshPromise) {
+      return this.refreshPromise;
+    }
+
+    const promise = (async () => {
+      const [library, videoFiles] = await Promise.all([
+        this.fetchSupabaseLibrary(),
+        this.scanAllVideoFiles(),
+      ]);
+
+      this.cachedLibrary = library;
+
+      const matchedByTmdb = new Map<number, MatchedMovieMedia>();
+
+      for (const file of videoFiles) {
+        if (/\bsample\b/i.test(file.name) && file.sizeBytes < 100 * 1024 * 1024) {
+          continue;
+        }
+
+        let matched = findMatchingMovie(file.name, library);
+        if (!matched) {
+          const parentDirName = path.basename(file.directory);
+          if (parentDirName) {
+            matched = findMatchingMovie(parentDirName, library);
+          }
+        }
+
+        if (!matched) {
+          continue;
+        }
+
+        const existing = matchedByTmdb.get(matched.tmdb_id);
+        if (existing && existing.file.sizeBytes >= file.sizeBytes) {
+          continue;
+        }
+
+        matchedByTmdb.set(matched.tmdb_id, {
+          tmdbId: matched.tmdb_id,
+          userMovieId: matched.id,
+          title: matched.movie.title,
+          originalTitle: matched.movie.original_title,
+          releaseYear: matched.movie.release_year,
+          posterPath: matched.movie.poster_path,
+          file,
+        });
+      }
+
+      this.cachedMatched = Array.from(matchedByTmdb.values()).sort((a, b) =>
+        a.title.localeCompare(b.title, 'es')
+      );
+      this.lastRefreshedAt = Date.now();
+
+      return this.cachedMatched;
+    })().finally(() => {
+      this.refreshPromise = null;
+    });
+
+    this.refreshPromise = promise;
+    return promise;
+  }
+
   async getMatchedLibrary(forceRefresh = false): Promise<MatchedMovieMedia[]> {
-    const now = Date.now();
-    if (
-      !forceRefresh &&
-      this.lastRefreshedAt > 0 &&
-      now - this.lastRefreshedAt < this.cacheTtlMs
-    ) {
+    if (forceRefresh) {
+      return this.refreshMatchedLibrary();
+    }
+
+    if (this.lastRefreshedAt > 0) {
+      const isStale = Date.now() - this.lastRefreshedAt >= this.cacheTtlMs;
+      if (isStale && !this.refreshPromise) {
+        void this.refreshMatchedLibrary().catch((err) => {
+          const message = err instanceof Error ? err.message : String(err);
+          console.warn(
+            `[WARN] Error al refrescar la biblioteca local en segundo plano: ${message}`
+          );
+        });
+      }
       return this.cachedMatched;
     }
 
-    const [library, videoFiles] = await Promise.all([
-      this.fetchSupabaseLibrary(),
-      this.scanAllVideoFiles(),
-    ]);
+    return this.refreshMatchedLibrary();
+  }
 
-    this.cachedLibrary = library;
-
-    const matchedByTmdb = new Map<number, MatchedMovieMedia>();
-
-    for (const file of videoFiles) {
-      if (/\bsample\b/i.test(file.name) && file.sizeBytes < 100 * 1024 * 1024) {
-        continue;
-      }
-
-      let matched = findMatchingMovie(file.name, library);
-      if (!matched) {
-        const parentDirName = path.basename(file.directory);
-        if (parentDirName) {
-          matched = findMatchingMovie(parentDirName, library);
-        }
-      }
-
-      if (!matched) {
-        continue;
-      }
-
-      const existing = matchedByTmdb.get(matched.tmdb_id);
-      if (existing && existing.file.sizeBytes >= file.sizeBytes) {
-        continue;
-      }
-
-      matchedByTmdb.set(matched.tmdb_id, {
-        tmdbId: matched.tmdb_id,
-        userMovieId: matched.id,
-        title: matched.movie.title,
-        originalTitle: matched.movie.original_title,
-        releaseYear: matched.movie.release_year,
-        posterPath: matched.movie.poster_path,
-        file,
-      });
-    }
-
-    this.cachedMatched = Array.from(matchedByTmdb.values()).sort((a, b) =>
-      a.title.localeCompare(b.title, 'es')
-    );
-    this.lastRefreshedAt = now;
-
-    return this.cachedMatched;
+  async findCachedMatchByTmdbId(
+    tmdbId: number,
+    forceRefresh = false
+  ): Promise<MatchedMovieMedia | null> {
+    const matched = await this.getMatchedLibrary(forceRefresh);
+    return matched.find((item) => item.tmdbId === tmdbId) ?? null;
   }
 
   async findMatchedByTmdbId(tmdbId: number): Promise<MatchedMovieMedia | null> {
@@ -491,7 +532,9 @@ export class MediaLibraryService {
         ? { ...entry, download_status: downloadStatus }
         : entry
     );
-    this.lastRefreshedAt = 0;
+    if (this.lastRefreshedAt > 0) {
+      this.lastRefreshedAt = 1;
+    }
   }
 
   async findMatchedTmdbIdForFilename(
@@ -501,12 +544,23 @@ export class MediaLibraryService {
       return null;
     }
 
-    if (this.cachedLibrary.length === 0 && this.supabase && this.userId) {
-      try {
-        await this.getMatchedLibrary(false);
-      } catch {
+    if (this.lastRefreshedAt === 0 && this.supabase && this.userId) {
+      if (!this.refreshPromise) {
+        void this.refreshMatchedLibrary().catch(() => {
+          // Non-blocking warmup during status polling
+        });
+      }
+      if (this.cachedLibrary.length === 0) {
         return null;
       }
+    }
+
+    const lowerFilename = filename.toLowerCase();
+    const matchedByFile = this.cachedMatched.find(
+      (item) => item.file.name.toLowerCase() === lowerFilename
+    );
+    if (matchedByFile) {
+      return matchedByFile.tmdbId;
     }
 
     if (this.cachedLibrary.length === 0) {

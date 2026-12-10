@@ -16,7 +16,13 @@ import {
   type UserMovieWithDetails,
 } from '@cineshelf/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import {
+  Stack,
+  useFocusEffect,
+  useLocalSearchParams,
+  useRouter,
+  type Href,
+} from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -34,9 +40,10 @@ import { formatRuntime } from '@/lib/library';
 import { supabase } from '@/lib/supabase';
 import { colors, radii, sharedStyles, spacing } from '@/lib/theme';
 import {
-  getLibrary,
+  getLibraryMatch,
   getVlcConfig,
   isVlcConfigReady,
+  LIBRARY_TIMEOUT_MS,
   playTmdbMovie,
   type VlcConnectionConfig,
 } from '@/lib/vlcClient';
@@ -174,6 +181,39 @@ export default function MovieDetailScreen() {
     },
   });
 
+  const checkVlcMatch = useCallback(
+    async (isActive?: () => boolean, refresh = false) => {
+      if (!Number.isFinite(tmdbId)) {
+        if (!isActive || isActive()) {
+          setVlcMatch(null);
+          setVlcConfig(null);
+        }
+        return;
+      }
+
+      try {
+        const savedConfig = await getVlcConfig();
+        if (isActive && !isActive()) return;
+        if (!isVlcConfigReady(savedConfig)) {
+          setVlcConfig(null);
+          setVlcMatch(null);
+          return;
+        }
+        setVlcConfig(savedConfig);
+        const match = await getLibraryMatch(savedConfig, tmdbId, {
+          refresh,
+          timeoutMs: LIBRARY_TIMEOUT_MS,
+        });
+        if (isActive && !isActive()) return;
+        setVlcMatch(match);
+      } catch {
+        if (isActive && !isActive()) return;
+        setVlcMatch(null);
+      }
+    },
+    [tmdbId]
+  );
+
   const handleAddToLibrary = useCallback(async () => {
     if (!user || !previewMovie || isAdding) return;
 
@@ -225,6 +265,7 @@ export default function MovieDetailScreen() {
       setRewatchIntent(loaded.rewatch_intent);
       setDownloadStatus(loaded.download_status);
       setNotes(loaded.notes ?? '');
+      void checkVlcMatch(undefined, true);
     } catch (err) {
       setModal({
         title: 'No se pudo añadir',
@@ -235,44 +276,25 @@ export default function MovieDetailScreen() {
     } finally {
       setIsAdding(false);
     }
-  }, [user, previewMovie, isAdding]);
+  }, [user, previewMovie, isAdding, checkVlcMatch]);
 
   useEffect(() => {
     void loadMovie();
   }, [loadMovie]);
 
   useEffect(() => {
-    if (!Number.isFinite(tmdbId)) {
-      setVlcMatch(null);
-      setVlcConfig(null);
-      return;
-    }
-
-    let cancelled = false;
     setVlcMatch(null);
-
-    void (async () => {
-      try {
-        const savedConfig = await getVlcConfig();
-        if (cancelled || !isVlcConfigReady(savedConfig)) {
-          return;
-        }
-        setVlcConfig(savedConfig);
-        const library = await getLibrary(savedConfig, { timeoutMs: 3000 });
-        if (cancelled) return;
-        const match = library.find((item) => item.tmdbId === tmdbId) ?? null;
-        setVlcMatch(match);
-      } catch {
-        if (!cancelled) {
-          setVlcMatch(null);
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
   }, [tmdbId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void checkVlcMatch(() => active);
+      return () => {
+        active = false;
+      };
+    }, [checkVlcMatch])
+  );
 
   const handleWatchInVlc = useCallback(async () => {
     if (!vlcMatch || isLaunchingVlc) return;

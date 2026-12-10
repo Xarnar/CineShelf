@@ -150,6 +150,43 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
 
 ---
 
+## Fase 12: Estabilidad Móvil/VLC, Pantalla de Bloqueo y Recomendaciones v2
+
+- [x] **T-31: Fix de Sincronización, Timeout y Subtítulos en Remoto y Ficha Móvil (`tools/vlc-remote` + `apps/mobile`)**
+  - **Objetivo:** Resolver tres problemas detectados en uso real:
+    1. **Bucle infinito en `Remoto > Biblioteca` y `Archivos`:** En `apps/mobile/src/app/(tabs)/remote.tsx`, el `useEffect` de carga perezosa incluye `isLoadingLibrary`/`libraryItems.length` (y `isLoadingFiles`/`directoryListing`) en sus dependencias, lo que provoca recargas infinitas y parpadeo del banner rojo cuando la petición falla o devuelve `[]`. Usar un flag/ref de "intento realizado" por sección o disparar la carga solo al cambiar `activeSection` / `showSettings`, dejando la recarga manual explícita con botón/pull-to-refresh.
+    2. **Botón `"▶ Ver en VLC"` faltante en Ficha (`movie/[id].tsx`) y badge `"En PC"` lento (`library.tsx`):** Subir el timeout de `getLibrary` desde `3000` ms a `10000` ms (o usar un endpoint rápido `GET /library/match?tmdbId=...` con caché en memoria / refresco en segundo plano en `tools/vlc-remote/src/server.ts` y `media.ts`) y volver a comprobar al enfocar la ficha (`useFocusEffect`).
+    3. **Subtítulos en Remoto:** En `tools/vlc-remote/src/vlc.ts`, ampliar la detección de pistas de subtítulos en `parseVlcStatus` (soportando variantes localizadas como `subtit*`, `spu`, `texto`/`text`, `subpicture`). En `apps/mobile/src/app/(tabs)/remote.tsx`, incluir dentro del modal de subtítulos una opción **"Desactivar subtítulos"** (`trackId: -1`) y listar también los subtítulos externos detectados del archivo en reproducción (`subtitleFiles` de `MatchedMovieMedia`, cargables en 1 toque con `add_subtitle`).
+  - **Archivos:** `tools/vlc-remote/src/vlc.ts`, `tools/vlc-remote/src/vlc.test.ts`, `tools/vlc-remote/src/media.ts`, `tools/vlc-remote/src/server.ts`, `apps/mobile/src/lib/vlcClient.ts`, `apps/mobile/src/app/(tabs)/remote.tsx`, `apps/mobile/src/app/(tabs)/library.tsx`, `apps/mobile/src/app/movie/[id].tsx`.
+  - **DoD:** `npm run typecheck` y `npm run test` en verde; sin bucles de recarga en `Biblioteca`/`Archivos` ante error o lista vacía; subtítulos embebidos y `.srt`/`.ass` externos accesibles desde el modal de subtítulos; `"▶ Ver en VLC"` visible de forma fiable en `movie/[id].tsx`.
+
+- [ ] **T-32: Cerrar VLC desde el Móvil y Reinicio Limpio al Cambiar Pantalla HDMI (`packages/shared` + `tools/vlc-remote` + `apps/mobile`)**
+  - **Objetivo:** Permitir cerrar el proceso `vlc.exe` desde la app móvil y evitar el desbordamiento de ventana cuando se conecta el HDMI después de haber abierto VLC en el monitor del PC:
+    1. Añadir la acción `'close_vlc'` a `VlcCommandRequest` en `packages/shared/src/types/vlc.ts`.
+    2. En `tools/vlc-remote/src/vlc.ts` y `server.ts`, implementar `closeVlc()` (intentando comando HTTP `quit` o `taskkill /IM vlc.exe /F` en Windows y limpiando estado de pistas seleccionadas).
+    3. Al cambiar modo de pantalla en `POST /system/display` (o antes de `switchWindowsDisplay('external')` en `POST /play` cuando `autoDisplaySwitch` está activo), si VLC está abierto en estado `'stopped'` (o antes de lanzar una nueva reproducción tras cambiar pantalla), cerrar la instancia previa de VLC y esperar ~800–1000 ms tras `displayswitch.exe` para que la nueva ventana de VLC nazca con la resolución y DPI de la TV.
+    4. Añadir botón **"Cerrar VLC"** en la sección de controles de `apps/mobile/src/app/(tabs)/remote.tsx` (visible cuando `status.vlcRunning` es `true`) y actualizar `playWithDisplayPreference` en `vlcClient.ts` si aplica.
+  - **Archivos:** `packages/shared/src/types/vlc.ts`, `tools/vlc-remote/src/vlc.ts`, `tools/vlc-remote/src/vlc.test.ts`, `tools/vlc-remote/src/server.ts`, `apps/mobile/src/lib/vlcClient.ts`, `apps/mobile/src/app/(tabs)/remote.tsx`.
+  - **DoD:** `npm run typecheck` y `npm run test` en verde; pulsar "Cerrar VLC" termina `vlc.exe` en Windows y actualiza el estado a `vlcRunning: false`; cambiar a HDMI y reproducir no desborda la ventana de VLC.
+
+- [ ] **T-33: Motor de Recomendaciones v2 — Actores, Señales Negativas y Diversidad (`packages/shared` + `apps/web`)**
+  - **Objetivo:** Enriquecer la personalización y evitar recomendaciones repetitivas:
+    1. En `packages/shared/src/recommendations/tasteProfile.ts`, ampliar `TasteProfile` para incluir `topActors` (usando `cast_members` ya almacenado en `movies`), `preferredYearRange` (opcional, según favoritas) y `dislikedGenres` / `excludedKeywords` a partir de señales negativas (`rating <= 2.0`, `status === 'abandoned'` o `rewatch_intent === 'no'`).
+    2. En `apps/web/src/app/api/recommendations/route.ts`, diversificar la búsqueda de candidatos en TMDB: rotar entre las top favoritas (no siempre `favoriteMovies[0]`), combinar `/discover/movie` (con géneros favoritos, exclusión de géneros rechazados y variación de página) y `/movie/{id}/similar` o `/movie/{id}/recommendations`, y filtrar secuelas si el usuario tiene una entrega anterior de la misma `collection_id` pendiente (si se dispone de ese dato) o ajustar el prompt de Gemini con `topActors` y gustos negativos (`evitar`).
+    3. Actualizar/ampliar tests unitarios en `packages/shared/src/recommendations/tasteProfile.test.ts`.
+  - **Archivos:** `packages/shared/src/recommendations/tasteProfile.ts`, `packages/shared/src/recommendations/tasteProfile.test.ts`, `apps/web/src/app/api/recommendations/route.ts`.
+  - **DoD:** `npm run typecheck` y `npm run test` en verde; `TasteProfile` incluye actores y señales negativas manteniendo compatibilidad con la UI web y móvil.
+
+- [ ] **T-34: Controles de Remoto en Pantalla de Bloqueo Android (`apps/mobile`)**
+  - **Objetivo:** Mostrar una notificación multimedia persistente y controles en la pantalla de bloqueo de Android mientras VLC esté reproduciendo/pausado en el PC:
+    1. Integrar una sesión multimedia nativa Android compatible con Expo SDK 58 / EAS Build (ej. `react-native-track-player` con pista silenciosa en loop o módulo nativo `MediaSession`, configurando los permisos/servicios necesarios en `apps/mobile/app.json`).
+    2. Sincronizar título de la película, estado (`playing` / `paused`) y progreso con `vlc-remote`, exponiendo acciones rápidas desde la pantalla de bloqueo / notificación: **Play / Pausa**, **Retroceder 10s (`-10s`)**, **Adelantar 10s (`+10s`)** y **Stop** (que detiene VLC y limpia la notificación).
+    3. Añadir toggle opcional en ajustes de `Remoto` (*"Controles en pantalla de bloqueo"*) para activarlo/desactivarlo cuando el usuario quiera.
+  - **Archivos:** `apps/mobile/package.json`, `apps/mobile/app.json`, `apps/mobile/src/lib/lockScreenRemote.ts` (nuevo), `apps/mobile/src/app/(tabs)/remote.tsx`, `package-lock.json`.
+  - **DoD:** `npm run typecheck --workspace=@cineshelf/mobile` en verde, `package-lock.json` sincronizado (`npm install` en raíz), y controles operativos desde notificación/pantalla de bloqueo en build Android (EAS).
+
+---
+
 ## Mejoras Futuras / Post-MVP (Ideas del usuario)
 
 - [x] **UX de `🎲 ¿Qué veo hoy?`:** Mejorar la visualización del sorteo para que las películas no aparezcan simplemente una tras otra en el mismo espacio (ej. carrusel/ruleta horizontal, tarjetas deslizantes o revelación más cinematográfica).
