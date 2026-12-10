@@ -169,7 +169,7 @@ Cuando completes una tarea, márcala con `[x]` y registra cualquier nota relevan
   - **Archivos:** `packages/shared/src/types/vlc.ts`, `tools/vlc-remote/src/vlc.ts`, `tools/vlc-remote/src/vlc.test.ts`, `tools/vlc-remote/src/server.ts`, `apps/mobile/src/lib/vlcClient.ts`, `apps/mobile/src/app/(tabs)/remote.tsx`.
   - **DoD:** `npm run typecheck` y `npm run test` en verde; pulsar "Cerrar VLC" termina `vlc.exe` en Windows y actualiza el estado a `vlcRunning: false`; cambiar a HDMI y reproducir no desborda la ventana de VLC.
 
-- [ ] **T-33: Motor de Recomendaciones v2 — Actores, Señales Negativas y Diversidad (`packages/shared` + `apps/web`)**
+- [x] **T-33: Motor de Recomendaciones v2 — Actores, Señales Negativas y Diversidad (`packages/shared` + `apps/web`)**
   - **Objetivo:** Enriquecer la personalización y evitar recomendaciones repetitivas:
     1. En `packages/shared/src/recommendations/tasteProfile.ts`, ampliar `TasteProfile` para incluir `topActors` (usando `cast_members` ya almacenado en `movies`), `preferredYearRange` (opcional, según favoritas) y `dislikedGenres` / `excludedKeywords` a partir de señales negativas (`rating <= 2.0`, `status === 'abandoned'` o `rewatch_intent === 'no'`).
     2. En `apps/web/src/app/api/recommendations/route.ts`, diversificar la búsqueda de candidatos en TMDB: rotar entre las top favoritas (no siempre `favoriteMovies[0]`), combinar `/discover/movie` (con géneros favoritos, exclusión de géneros rechazados y variación de página) y `/movie/{id}/similar` o `/movie/{id}/recommendations`, y filtrar secuelas si el usuario tiene una entrega anterior de la misma `collection_id` pendiente (si se dispone de ese dato) o ajustar el prompt de Gemini con `topActors` y gustos negativos (`evitar`).
